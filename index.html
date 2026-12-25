@@ -3,25 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IMPORT CONTROL SYSTEM — v2.8</title>
+  <title>IMPORT CONTROL SYSTEM — Advantage Industrials PLC</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    body { font-family: 'Inter', sans-serif; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
-    .tbl-scroll::-webkit-scrollbar { height: 8px; width: 8px; }
-    .tbl-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
     @media print { .no-print { display: none !important; } }
   </style>
-  <!-- Firebase Cloud Sync (Modular SDK) -->
+  <!-- Firebase Cloud Sync (Real-time across all users & devices) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    window.__cloudSync = { ready: false, status: 'offline', user: null, docRef: null, save: null };
+    window.__cloudSync = { ready: false, user: null, docRef: null, save: null };
 
     async function initCloudSync() {
       try {
@@ -32,7 +29,6 @@
         const auth = getAuth(app);
         const db = getFirestore(app);
 
-        // RULE 3: Authenticate before any Firestore reads/writes
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           await signInWithCustomToken(auth, __initial_auth_token);
         } else {
@@ -41,23 +37,17 @@
         const user = auth.currentUser;
         if (!user) return;
 
-        // RULE 1: Strict public shared path for all authorized users worldwide
         const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'import_control_state', 'master');
         window.__cloudSync.user = user;
         window.__cloudSync.docRef = docRef;
         window.__cloudSync.ready = true;
-        window.__cloudSync.status = 'online';
-
-        if (typeof window.onCloudStatusChange === 'function') {
-          window.onCloudStatusChange('online');
-        }
+        if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('online');
 
         window.__cloudSync.save = async (payloadObj) => {
           if (!window.__cloudSync.user || !window.__cloudSync.docRef) return;
           try {
-            const cleanPayload = JSON.stringify(payloadObj);
             await setDoc(docRef, {
-              payload: cleanPayload,
+              payload: JSON.stringify(payloadObj),
               updatedAt: payloadObj.lastUpdatedAt || new Date().toISOString(),
               updatedBy: payloadObj.lastUpdatedBy || 'Admin'
             });
@@ -66,7 +56,6 @@
           }
         };
 
-        // Live real-time listener across all devices & countries
         onSnapshot(docRef, (snap) => {
           if (!snap.exists()) return;
           const data = snap.data();
@@ -75,11 +64,8 @@
             window.applyRemoteCloudState(data.payload, data.updatedAt, data.updatedBy);
           }
         }, (err) => {
-          console.error('Cloud sync listener error:', err);
-          window.__cloudSync.status = 'error';
-          if (typeof window.onCloudStatusChange === 'function') {
-            window.onCloudStatusChange('error');
-          }
+          console.error('Cloud listener error:', err);
+          if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('error');
         });
       } catch (err) {
         console.error('Cloud init error:', err);
@@ -88,129 +74,154 @@
     initCloudSync();
   </script>
 </head>
-<body class="bg-slate-50 text-slate-800 antialiased min-h-screen">
-  <!-- Header -->
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+
+  <!-- Strict Login / Lock Modal -->
+  <div id="loginModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-extrabold text-slate-900">IMPORT CONTROL SYSTEM — Login</h2>
+          <p class="text-xs text-slate-500">Enter your user account and password to continue.</p>
+        </div>
+        <button id="loginCloseBtn" type="button" onclick="closeLoginModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2">✕</button>
+      </div>
+      <div class="space-y-3">
+        <label class="block text-xs font-semibold text-slate-700 space-y-1">
+          <span>Select User</span>
+          <select id="loginUserSelect" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+        </label>
+        <label class="block text-xs font-semibold text-slate-700 space-y-1">
+          <span>Password</span>
+          <input id="loginPasswordInput" type="password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogin()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+        <p id="loginError" class="hidden text-xs font-semibold text-rose-600"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="loginCancelBtn" type="button" onclick="closeLoginModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+        <button type="button" onclick="submitLogin()" class="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">Unlock &amp; Enter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header -->
   <header class="bg-gradient-to-r from-slate-900 via-sky-900 to-sky-800 text-white sticky top-0 z-30 shadow-md no-print">
     <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="bg-white rounded-xl p-1.5 shadow-sm flex items-center justify-center shrink-0">
-          <svg class="w-8 h-8" viewBox="0 0 120 110" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Advantage Industrials Logo">
+        <div class="bg-white rounded-xl p-1.5 shadow-sm shrink-0">
+          <svg class="w-8 h-8" viewBox="0 0 120 110" fill="none" xmlns="http://www.w3.org/2000/svg">
             <defs>
-              <linearGradient id="aiGrad" x1="0" y1="55" x2="120" y2="55" gradientUnits="userSpaceOnUse">
+              <linearGradient id="aiLogoGrad" x1="0" y1="55" x2="120" y2="55" gradientUnits="userSpaceOnUse">
                 <stop offset="0%" stop-color="#06b6a4"/>
                 <stop offset="50%" stop-color="#0284c7"/>
                 <stop offset="100%" stop-color="#0052ff"/>
               </linearGradient>
             </defs>
-            <path d="M12 96 L48 16 C51 10 56 10 58 16 C61 28 63 38 71 43 C77 46 86 45 96 45 C101 45 104 48 106 53 L116 96 L91 96 L83 68 C81 63 77 62 72 62 C64 62 60 66 57 73 L46 96 Z" fill="url(#aiGrad)"/>
-            <ellipse cx="78" cy="25" rx="13" ry="15" fill="url(#aiGrad)"/>
+            <path d="M12 96 L48 16 C51 10 56 10 58 16 C61 28 63 38 71 43 C77 46 86 45 96 45 C101 45 104 48 106 53 L116 96 L91 96 L83 68 C81 63 77 62 72 62 C64 62 60 66 57 73 L46 96 Z" fill="url(#aiLogoGrad)"/>
+            <ellipse cx="78" cy="25" rx="13" ry="15" fill="url(#aiLogoGrad)"/>
           </svg>
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight">IMPORT CONTROL SYSTEM</h1>
-          <p class="text-[11px] text-sky-100/90">Advantage Industrials PLC — Customs, LC, Container &amp; BOM Hub</p>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight">IMPORT CONTROL SYSTEM</h1>
+            <span class="text-[10px] bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 px-2 py-0.5 rounded-full font-bold">Mfg WHT 0%</span>
+          </div>
+          <p class="text-[11px] text-sky-100/90">Advantage Industrials PLC — LC, BOM, Customs &amp; Container Tracking Hub</p>
         </div>
       </div>
-      <div class="flex items-center gap-2 flex-wrap text-xs">
-        <span class="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 font-semibold">Mfg: WHT 0%</span>
-        <span id="cloudSyncBadge" class="px-2 py-1 rounded-lg bg-slate-500/30 border border-white/20 text-sky-100 font-semibold">Local Only</span>
-        <span class="px-2 py-1 rounded-lg bg-white/10 border border-white/20 text-sky-100 font-mono">v2.8</span>
-        <button type="button" onclick="toggleNotifications()" class="relative px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white font-semibold transition" title="Notifications">
-          🔔 <span id="notifBadge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">0</span>
-        </button>
-        <button type="button" onclick="enableBrowserNotifications()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-300/40 text-emerald-100 font-semibold transition">Enable Alerts</button>
-        <button type="button" onclick="broadcastUpdateNow()" class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-bold shadow-sm transition" title="Save &amp; broadcast update to all users">🔄 Update</button>
-        <span id="currentUserBadge" class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-300/40 text-sky-100 font-semibold">Admin</span>
-        <button type="button" onclick="openLoginModal(false)" class="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold transition">Login / Switch</button>
-        <button type="button" onclick="lockApp()" class="px-2.5 py-1.5 rounded-lg bg-rose-500/90 hover:bg-rose-600 text-white font-semibold transition">Lock</button>
-        <button type="button" onclick="exportHtmlFile()" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white font-semibold transition">Download index.html</button>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <span id="cloudSyncBadge" class="text-[11px] font-semibold bg-slate-500/30 border border-white/25 px-2.5 py-1 rounded-full">Local Saved</span>
+        <span id="currentUserBadge" class="text-[11px] font-bold bg-white/15 border border-white/25 px-2.5 py-1 rounded-full">Admin</span>
+        <button type="button" onclick="broadcastUpdateNow()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm">🔄 Update</button>
+        <button type="button" onclick="enableBrowserAlerts()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">🔔 Alerts</button>
+        <button type="button" onclick="openLoginModal(false)" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Switch / Lock</button>
+        <button type="button" onclick="window.print()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Print</button>
       </div>
     </div>
   </header>
 
-  <!-- Notification Panel -->
-  <div id="notifPanel" class="hidden fixed top-16 right-4 z-50 w-80 max-w-[92vw] bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-2 no-print">
-    <div class="flex items-center justify-between">
-      <h3 class="text-xs font-bold uppercase text-slate-700">Notifications &amp; Change Log</h3>
-      <div class="flex items-center gap-2 text-[11px]">
-        <button type="button" onclick="clearNotifications()" class="text-rose-600 font-semibold hover:underline">Clear</button>
-        <button type="button" onclick="toggleNotifications()" class="text-slate-500 font-bold">✕</button>
-      </div>
-    </div>
-    <div id="notifList" class="max-h-64 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
-  </div>
-    </div>
-  </header>
-
-  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
-    <!-- Status Banner -->
-    <div id="statusBanner" class="hidden rounded-xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3">
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+    <!-- Status Toast Banner -->
+    <div id="statusBanner" class="hidden rounded-xl px-4 py-2.5 text-xs font-semibold border flex items-center justify-between gap-3 no-print">
       <span id="statusBannerText"></span>
-      <button type="button" onclick="hideBanner()" class="text-xs underline">Dismiss</button>
+      <button type="button" onclick="hideBanner()" class="underline opacity-80 hover:opacity-100">Dismiss</button>
     </div>
 
-    <!-- LC Expiry & Last Shipment Reminder Center -->
-    <div id="reminderBanner" class="hidden rounded-2xl border p-4 space-y-1.5 no-print"></div>
+    <!-- LC Expiry & Last Shipment Dashboard Monitor (Traffic Light) -->
+    <section id="reminderBanner" class="rounded-2xl border border-slate-200 bg-white shadow-sm p-4 space-y-3 no-print"></section>
 
     <!-- LC Pool Summary Cards -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="lcPoolCards"></section>
+    <section id="lcPoolCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></section>
 
-    <!-- Multi-LC & Multi-Bank Register -->
+    <!-- LC Bank Details, Multi-LC Register & Margin -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">LC Bank Details, Multi-LC Register &amp; Margin</h2>
-          <p class="text-xs text-slate-500">Track separate banks, LC numbers, margins, opening/shipment/expiry/settlement dates for 1st LC, 2nd LC, and 3rd LC+.</p>
+          <h2 class="text-sm font-extrabold text-slate-900">LC Bank Details, Multi-LC Register &amp; Margin</h2>
+          <p class="text-[11px] text-slate-500">Track separate banks, LC numbers, margins, opening/shipment/expiry/settlement dates for 1st LC, 2nd LC, and 3rd LC+.</p>
         </div>
-        <span id="marginSummaryPill" class="px-3 py-1 rounded-full text-xs font-bold bg-sky-50 text-sky-900 border border-sky-200 tabular-nums">Margin: $0.00</span>
+        <div id="marginSummaryBadge" class="px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold tabular-nums">Margin Deposit: $0.00</div>
       </div>
+
+      <!-- Primary LC Form -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <label class="space-y-1 font-semibold text-slate-700">
+          <span>Target LC Tranche</span>
+          <select id="lcTrancheSelect" onchange="loadLcTrancheIntoForm(this.value)" class="w-full rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-2 font-bold text-sky-900">
+            <option value="0">1st LC</option>
+            <option value="1">2nd LC</option>
+            <option value="2">3rd LC+</option>
+          </select>
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
           <span>Primary Issuing Bank</span>
-          <input id="lcBankInput" oninput="updateLcMetaField('bank', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white" placeholder="e.g. CBE, Dashen, Awash">
+          <input id="lcBankInput" type="text" oninput="updateLcMetaField('bank', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" placeholder="e.g. Awash Bank(AIB)" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Primary LC / PI Number</span>
-          <input id="lcNumberInput" oninput="updateLcMetaField('lcNumber', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white font-mono" placeholder="e.g. RI0110261ST">
+          <input id="lcNumberInput" type="text" oninput="updateLcMetaField('lcNumber', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>LC Margin %</span>
-          <input id="lcMarginInput" type="number" min="0" max="100" step="0.5" oninput="updateLcMetaField('marginPct', Number(this.value)||0)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white tabular-nums">
+          <input id="lcMarginPctInput" type="number" step="0.1" min="0" max="100" oninput="updateLcMetaField('marginPct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>LC Opening Date</span>
-          <input id="lcOpenInput" type="date" onchange="updateLcMetaField('openDate', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+          <input id="lcOpenDateInput" type="date" onchange="updateLcMetaField('openDate', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Last Shipment Date</span>
-          <input id="lcShipInput" type="date" onchange="updateLcMetaField('shipDate', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+          <input id="lcShipDateInput" type="date" onchange="updateLcMetaField('shipDate', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>LC Expiry Date</span>
-          <input id="lcExpiryInput" type="date" onchange="updateLcMetaField('expiryDate', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+          <input id="lcExpiryDateInput" type="date" onchange="updateLcMetaField('expiryDate', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Bank Settlement Date</span>
-          <input id="lcSettleInput" type="date" onchange="updateLcMetaField('settleDate', this.value)" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+          <input id="lcSettleDateInput" type="date" onchange="updateLcMetaField('settleDate', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
         </label>
-        <div class="flex items-end">
-          <button type="button" onclick="addLcRegisterEntry()" class="w-full px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold no-print">+ Add LC / Bank Row</button>
+        <div class="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
+          <button type="button" onclick="savePrimaryLcToRegister()" class="rounded-lg bg-sky-700 hover:bg-sky-800 text-white px-4 py-2 text-xs font-bold">💾 Save to LC Table</button>
+          <button type="button" onclick="addLcRegisterRow()" class="rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold">+ Add LC / Bank Row</button>
         </div>
       </div>
 
-      <div class="tbl-scroll overflow-x-auto border border-slate-200 rounded-xl">
-        <table class="w-full text-xs border-collapse">
-          <thead class="bg-slate-100 text-slate-700 uppercase text-[11px]">
+      <!-- Multi-LC Register Table -->
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
             <tr>
-              <th class="py-2 px-2.5 text-left">LC Tranche</th>
-              <th class="py-2 px-2.5 text-left">Bank</th>
-              <th class="py-2 px-2.5 text-left">LC / PI #</th>
+              <th class="py-2 px-2.5">LC Tranche</th>
+              <th class="py-2 px-2.5">Bank</th>
+              <th class="py-2 px-2.5">LC / PI #</th>
               <th class="py-2 px-2.5 text-right">Amount ($)</th>
               <th class="py-2 px-2.5 text-right">Margin %</th>
-              <th class="py-2 px-2.5 text-left">Opening Date</th>
-              <th class="py-2 px-2.5 text-left">Last Shipment</th>
-              <th class="py-2 px-2.5 text-left">Expiry Date</th>
-              <th class="py-2 px-2.5 text-left">Reminder</th>
+              <th class="py-2 px-2.5">Opening Date</th>
+              <th class="py-2 px-2.5">Last Shipment</th>
+              <th class="py-2 px-2.5">Expiry Date</th>
+              <th class="py-2 px-2.5">Reminder</th>
               <th class="py-2 px-2.5 text-center no-print">Del</th>
             </tr>
           </thead>
@@ -219,166 +230,171 @@
       </div>
     </section>
 
-    <!-- Document Load, File Backup & Restore Center -->
+    <!-- Document Load, Backup & Restore + Team Sync -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 no-print">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">Document Load, Backup &amp; Restore Center</h2>
-          <p class="text-xs text-slate-500">Load CSV/JSON/TXT BOM documents, download JSON backups, restore backups, or share a Team Sync Code.</p>
+          <h2 class="text-sm font-extrabold text-slate-900">Document Vault, Backup &amp; Team Sync</h2>
+          <p class="text-[11px] text-slate-500">Attach PDF, Excel, PNG/JPG, CSV, JSON, or TXT files. Export full JSON backups or share a Team Sync Code across devices.</p>
         </div>
-        <div class="flex items-center gap-2 flex-wrap text-xs">
-          <label class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer">
-            Load Document (PDF / Excel / PNG / CSV / JSON)
-            <input id="docFileInput" type="file" accept=".pdf,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.csv,.tsv,.json,.txt,.md,*/*" onchange="handleDocumentUpload(event)" class="hidden">
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">
+            📎 Attach Document
+            <input type="file" class="hidden" accept=".pdf,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.csv,.json,.txt" onchange="handleDocumentUpload(event)" />
           </label>
-          <button type="button" onclick="exportJsonBackup()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold">Backup (.json)</button>
-          <label class="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold cursor-pointer">
+          <button type="button" onclick="downloadBackupJson()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Backup (.json)</button>
+          <label class="cursor-pointer px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">
             Restore Backup
-            <input id="restoreFileInput" type="file" accept=".json" onchange="handleRestoreBackup(event)" class="hidden">
+            <input type="file" class="hidden" accept=".json" onchange="handleRestoreBackup(event)" />
           </label>
-          <button type="button" onclick="exportBomCsv()" class="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 font-semibold">Export BOM CSV</button>
+          <button type="button" onclick="exportBomCsv()" class="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold">Export BOM CSV</button>
         </div>
       </div>
-      <div id="loadedDocInfo" class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-        <span>Active Document: <strong>1st LC (PI RI0110261ST — $3,762,811.55) &amp; 2nd LC (PI RI0212262ND — $390,000.00)</strong></span>
-        <span id="lastSyncMeta" class="text-slate-500 font-mono">Live Sync Ready</span>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="syncCodeInput" type="text" placeholder="Paste or copy Team Sync Code here..." class="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-mono" />
+        <button type="button" onclick="copySyncCode()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Copy Sync Code</button>
+        <button type="button" onclick="applySyncCode()" class="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold">Apply Sync Code</button>
       </div>
-      <div id="attachedDocsList" class="space-y-1.5 text-xs"></div>
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <input id="syncCodeBox" placeholder="Team Sync Code (Base64 JSON) to share updates across users..." class="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-[11px]">
-        <button type="button" onclick="copySyncCode()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold">Copy Sync Code</button>
-        <button type="button" onclick="applySyncCode()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Apply Sync Code</button>
-      </div>
+
+      <div id="attachedDocsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
     </section>
 
-    <!-- Transformer Model Summary -->
-    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    <!-- 2. Transformer Model BOM Summary & Master Summary BOM -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
+      <div>
+        <h2 class="text-sm font-extrabold text-slate-900">Transformer Model BOM Summary</h2>
+        <p class="text-[11px] text-slate-500">Click any model card to inspect its 46 BOM items and HS codes.</p>
+      </div>
+      <div id="transformerModelCards" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">Transformer Model BOM Summary</h2>
-          <p class="text-xs text-slate-500">Click any model card to inspect its BOM items and HS codes.</p>
+          <h3 class="text-sm font-extrabold text-slate-900">Master Summary BOM (All LCs &amp; Balance)</h3>
+          <p class="text-[11px] text-slate-500">Tracks Total Qty, 1st/2nd/3rd LC+, Balance Qty, Balance ($), and Total FOB ($).</p>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <button type="button" onclick="resetFullBom()" class="px-3 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold">Reset Sample BOM</button>
+          <button type="button" onclick="addBomRow()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">+ Add BOM Item</button>
         </div>
       </div>
-      <div id="modelSummaryGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3"></div>
-    </section>
 
-    <!-- Master Summary BOM -->
-    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 flex-wrap">
-          <h2 class="text-sm font-bold text-slate-900">Master Summary BOM (1st LC &amp; 2nd LC Synced)</h2>
-          <span id="bomCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-900">46 Items</span>
-        </div>
-        <div class="flex items-center gap-2 flex-wrap no-print text-xs">
-          <input id="bomSearchInput" oninput="renderMasterBom()" placeholder="Search item / HS code..." class="rounded-lg border border-slate-300 px-3 py-1.5">
-          <button type="button" onclick="addBomRow()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold">+ Add Row</button>
-          <button type="button" onclick="addBomColumn()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold">+ Add Column</button>
-          <button type="button" onclick="resetFullBom()" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold">Reset Full BOM</button>
-        </div>
-      </div>
-      <div id="bomTotalsBar" class="flex flex-wrap gap-4 text-xs bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 tabular-nums"></div>
-      <div class="tbl-scroll overflow-x-auto border border-slate-200 rounded-xl max-h-[520px] overflow-y-auto">
-        <table class="w-full text-xs border-collapse">
-          <thead id="bomThead" class="bg-slate-100 text-slate-700 uppercase text-[11px] sticky top-0 z-10"></thead>
-          <tbody id="bomTbody" class="divide-y divide-slate-100"></tbody>
+      <div id="bomTotalsBar" class="flex flex-wrap items-center gap-4 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 tabular-nums"></div>
+
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+            <tr>
+              <th class="py-2 px-2">#</th>
+              <th class="py-2 px-2">Item Description</th>
+              <th class="py-2 px-2">HS Code</th>
+              <th class="py-2 px-2">Unit</th>
+              <th class="py-2 px-2 text-right">Total Qty</th>
+              <th class="py-2 px-2 text-right">U/P ($)</th>
+              <th class="py-2 px-2 text-right">1st LC</th>
+              <th class="py-2 px-2 text-right">2nd LC</th>
+              <th class="py-2 px-2 text-right">3rd LC+</th>
+              <th class="py-2 px-2 text-right">Balance Qty</th>
+              <th class="py-2 px-2 text-right">Balance ($)</th>
+              <th class="py-2 px-2 text-right">Total FOB ($)</th>
+              <th class="py-2 px-2 text-center no-print">Del</th>
+            </tr>
+          </thead>
+          <tbody id="bomTableBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- Bulk Shipment / Partial Customs Cost Calculator -->
+    <!-- 3. Bulk Shipment / Partial Customs Cost Calculator -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">Bulk Shipment / Partial Customs Cost Calculator</h2>
-          <p class="text-xs text-slate-500">Includes Sea Freight (USD), Partial LC #, Ethiopian HS tax mapping, Surtax filter, and Mfg WHT 0%.</p>
+          <h2 class="text-sm font-extrabold text-slate-900">Bulk Shipment / Partial Customs Cost Calculator</h2>
+          <p class="text-[11px] text-slate-500">Sea Freight, Corridor (13.56% / 25.96%), Inland, Insurance, and FX Rate persist across refreshes. Inland is multiplied by Corridor % before proportional CIF allocation.</p>
         </div>
-        <div class="flex items-center gap-2 flex-wrap no-print text-xs">
-          <button type="button" onclick="loadMasterSummaryIntoBulk()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">+ Load Master BOM</button>
-          <button type="button" onclick="addBulkRow()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold">+ Add Row</button>
-          <button type="button" onclick="addBulkColumn()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold">+ Add Column</button>
-          <button type="button" onclick="clearBulkRows()" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold">Clear</button>
+        <div class="flex flex-wrap items-center gap-2 no-print">
+          <button type="button" onclick="loadMasterSummaryIntoBulk()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Load Master BOM</button>
+          <button type="button" onclick="addBulkRow()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-bold">+ Add Row</button>
+          <button type="button" onclick="addBulkColumn()" class="px-3 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold">+ Add Column</button>
+          <button type="button" onclick="clearBulkRows()" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">Clear</button>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 text-xs">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
         <label class="space-y-1 font-semibold text-slate-700">
           <span>FX Rate (ETB/USD)</span>
-          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateGlobalFxRate(this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums">
+          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateGlobalFxRate(this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Sea Freight (USD)</span>
-          <input id="bulkSeaFreightUsd" type="number" step="0.01" value="0" oninput="recalcBulk()" class="w-full rounded-lg border border-sky-300 px-2.5 py-2 tabular-nums">
+          <input id="bulkSeaFreightUsd" type="number" step="0.01" value="0" oninput="updateBulkMetaField('seaFreightUsd', this.value)" class="w-full rounded-lg border border-sky-300 px-2.5 py-2 tabular-nums" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Corridor</span>
-          <select id="bulkCorridor" onchange="recalcBulk()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white">
+          <select id="bulkCorridor" onchange="updateBulkMetaField('corridorPct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white">
             <option value="13.56">DDL — 13.56%</option>
             <option value="25.96">GAL — 25.96%</option>
           </select>
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Total Inland (ETB)</span>
-          <input id="bulkInlandTotalEtb" type="number" step="0.01" value="0" oninput="recalcBulk()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums">
+          <input id="bulkInlandTotalEtb" type="number" step="0.01" value="0" oninput="updateBulkMetaField('inlandTotalEtb', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Total Insurance (ETB)</span>
-          <input id="bulkInsuranceTotalEtb" type="number" step="0.01" value="0" oninput="recalcBulk()" class="w-full rounded-lg border border-emerald-300 px-2.5 py-2 tabular-nums">
-        </label>
-        <label class="space-y-1 font-semibold text-slate-700">
-          <span>Filter by Surtax</span>
-          <select id="bulkSurtaxFilter" onchange="recalcBulk()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white">
-            <option value="ALL">All Items</option>
-            <option value="WITH">Surtax (&gt; 0%)</option>
-            <option value="NONE">No Surtax (0%)</option>
-          </select>
+          <input id="bulkInsuranceTotalEtb" type="number" step="0.01" value="0" oninput="updateBulkMetaField('insuranceTotalEtb', this.value)" class="w-full rounded-lg border border-emerald-300 px-2.5 py-2 tabular-nums" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Search HS / Item</span>
-          <input id="bulkSearchInput" oninput="recalcBulk()" placeholder="8544, copper..." class="w-full rounded-lg border border-slate-300 px-2.5 py-2">
+          <input id="bulkSearch" type="text" placeholder="8544, copper..." oninput="renderBulkTable()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
         </label>
       </div>
 
-      <!-- Customs Tax Breakdown Summary -->
-      <div id="taxSummaryCards" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums"></div>
+      <div id="bulkTotalsBar" class="flex flex-wrap items-center gap-4 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 tabular-nums"></div>
 
-      <div class="tbl-scroll overflow-x-auto border border-slate-200 rounded-xl max-h-[500px] overflow-y-auto">
-        <table class="w-full text-xs border-collapse">
-          <thead id="bulkThead" class="bg-slate-100 text-slate-700 uppercase text-[11px] sticky top-0 z-10"></thead>
-          <tbody id="bulkTbody" class="divide-y divide-slate-100"></tbody>
+      <!-- Tax Summary Cards (Duty, Surtax, Social Welfare, VAT, WHT Exempt, Grand Total) -->
+      <div id="bulkTaxCards" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+
+      <!-- Bulk Customs Calculator Table -->
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead id="bulkTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+            <tr>
+              <th class="py-2 px-2">Item</th>
+              <th class="py-2 px-2">HS</th>
+              <th class="py-2 px-2">Partial LC #</th>
+              <th class="py-2 px-2 text-right">U/P ($)</th>
+              <th class="py-2 px-2 text-right">1st</th>
+              <th class="py-2 px-2 text-right">2nd</th>
+              <th class="py-2 px-2 text-right">3rd</th>
+              <th class="py-2 px-2 text-right">FOB ($)</th>
+              <th class="py-2 px-2 text-right">Sea (ETB)</th>
+              <th class="py-2 px-2 text-right">Inland</th>
+              <th class="py-2 px-2 text-right">Ins.</th>
+              <th class="py-2 px-2 text-right">CIF (ETB)</th>
+              <th class="py-2 px-2 text-right">Duty%</th>
+              <th class="py-2 px-2 text-right">Sur%</th>
+              <th class="py-2 px-2 text-right">Soc%</th>
+              <th class="py-2 px-2 text-right">VAT%</th>
+              <th class="py-2 px-2 text-right">WHT (Exempt)</th>
+              <th class="py-2 px-2">BOL / BOE</th>
+              <th class="py-2 px-2 text-right">Total Tax</th>
+              <th class="py-2 px-2 text-center no-print">Del</th>
+            </tr>
+          </thead>
+          <tbody id="bulkTableBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
-      <div id="bulkFooterSummary" class="flex flex-wrap items-center justify-between gap-3 text-xs bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 tabular-nums"></div>
     </section>
 
-    <!-- Container & BOL Tracking -->
+    <!-- 4. Container & BOL Tracking -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">Container &amp; BOL Tracking (Djibouti → Modjo / Factory)</h2>
-          <p class="text-xs text-slate-500">Track 1st LC &amp; 2nd LC sea containers, BOL numbers, ETA, and clearance status.</p>
+          <h2 class="text-sm font-extrabold text-slate-900">Container &amp; BOL Tracking (ESL &amp; Global Carriers)</h2>
+          <p class="text-[11px] text-slate-500">Track containers, BOL numbers, ETA, status, and jump straight to the carrier tracking site.</p>
         </div>
-        <div class="flex items-center gap-2 flex-wrap no-print text-xs">
-          <input id="cntNumberInput" placeholder="Container # (e.g. MSCU1234567)" class="rounded-lg border border-slate-300 px-2.5 py-1.5">
-          <input id="cntBolInput" placeholder="BOL / LC Ref" class="rounded-lg border border-slate-300 px-2.5 py-1.5">
-          <select id="cntCarrierInput" class="rounded-lg border border-slate-300 px-2 py-1.5 bg-white">
-            <option value="ESL">ESL (Ethiopian Shipping)</option>
-            <option value="MAERSK">Maersk</option>
-            <option value="MSC">MSC</option>
-            <option value="CMA">CMA CGM</option>
-            <option value="HAPAG">Hapag-Lloyd</option>
-            <option value="COSCO">COSCO</option>
-            <option value="EVERGREEN">Evergreen</option>
-          </select>
-          <select id="cntStatusInput" class="rounded-lg border border-slate-300 px-2 py-1.5 bg-white">
-            <option value="At Origin Port">At Origin Port</option>
-            <option value="On Sea Vessel">On Sea Vessel</option>
-            <option value="Djibouti Port">Djibouti Port</option>
-            <option value="Modjo / Customs">Modjo / Customs</option>
-            <option value="Delivered to Factory">Delivered to Factory</option>
-          </select>
-          <input id="cntEtaInput" type="date" class="rounded-lg border border-slate-300 px-2 py-1.5">
-          <button type="button" onclick="addContainerTrack()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold">+ Add Container</button>
-        </div>
+        <button type="button" onclick="addContainerRow()" class="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold no-print">+ Add Container</button>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 no-print">
         <span class="font-bold text-slate-700">Live Shipper Tracking:</span>
@@ -390,142 +406,111 @@
         <a href="https://elines.coscoshipping.com/ebusiness/cargoTracking" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:border-sky-400 text-sky-800 font-semibold">COSCO ↗</a>
         <a href="https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:border-sky-400 text-sky-800 font-semibold">Evergreen ↗</a>
       </div>
-      <div class="tbl-scroll overflow-x-auto border border-slate-200 rounded-xl">
-        <table class="w-full text-xs border-collapse">
-          <thead class="bg-slate-100 text-slate-700 uppercase text-[11px]">
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
             <tr>
-              <th class="py-2 px-3 text-left">Container #</th>
-              <th class="py-2 px-3 text-left">BOL / LC Ref</th>
-              <th class="py-2 px-3 text-left">Carrier</th>
-              <th class="py-2 px-3 text-left">Status</th>
-              <th class="py-2 px-3 text-left">ETA</th>
-              <th class="py-2 px-3 text-left">Updated By</th>
-              <th class="py-2 px-3 text-center no-print">Track / Del</th>
+              <th class="py-2 px-2.5">LC #</th>
+              <th class="py-2 px-2.5">Carrier / Shipper</th>
+              <th class="py-2 px-2.5">Container #</th>
+              <th class="py-2 px-2.5">BOL #</th>
+              <th class="py-2 px-2.5">ETA / Port</th>
+              <th class="py-2 px-2.5">Status</th>
+              <th class="py-2 px-2.5 no-print">Track</th>
+              <th class="py-2 px-2.5 text-center no-print">Del</th>
             </tr>
           </thead>
-          <tbody id="containersTableBody" class="divide-y divide-slate-100"></tbody>
+          <tbody id="containerTableBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- User Management & Passwords -->
-    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+    <!-- User Management & Password Protection -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 no-print">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">User Management &amp; Password Access (Max 7 Users)</h2>
-          <p class="text-xs text-slate-500">Create passwords, reset passwords, and switch active user accounts.</p>
-        </div>
-        <div class="flex items-center gap-2 flex-wrap no-print text-xs">
-          <input id="newUserName" placeholder="Full Name" class="rounded-lg border border-slate-300 px-2.5 py-1.5">
-          <input id="newUserPassword" type="password" placeholder="Password" class="rounded-lg border border-slate-300 px-2.5 py-1.5">
-          <select id="newUserRole" class="rounded-lg border border-slate-300 px-2 py-1.5 bg-white">
-            <option value="Editor">Editor</option>
-            <option value="Customs">Customs</option>
-            <option value="Viewer">Viewer</option>
-            <option value="Admin">Admin</option>
-          </select>
-          <button type="button" onclick="addUserAccount()" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold">+ Add User</button>
+          <h2 class="text-sm font-extrabold text-slate-900">User Management (Strict Password Access)</h2>
+          <p class="text-[11px] text-slate-500">Every new user must have a password (minimum 4 characters). When locked, no one can cancel past the login screen.</p>
         </div>
       </div>
-      <div class="tbl-scroll overflow-x-auto border border-slate-200 rounded-xl">
-        <table class="w-full text-xs border-collapse">
-          <thead class="bg-slate-100 text-slate-700 uppercase text-[11px]">
-            <tr>
-              <th class="py-2 px-3 text-left">Name</th>
-              <th class="py-2 px-3 text-left">Role</th>
-              <th class="py-2 px-3 text-left">Password Status</th>
-              <th class="py-2 px-3 text-center no-print">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="usersTableBody" class="divide-y divide-slate-100"></tbody>
-        </table>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <input id="newUserName" type="text" placeholder="Full Name" class="rounded-lg border border-slate-300 px-3 py-1.5" />
+        <select id="newUserRole" class="rounded-lg border border-slate-300 px-3 py-1.5 bg-white">
+          <option value="Admin">Admin</option>
+          <option value="Operator">Operator</option>
+          <option value="Viewer">Viewer</option>
+        </select>
+        <input id="newUserPass" type="password" placeholder="Password (min 4 chars)" class="rounded-lg border border-slate-300 px-3 py-1.5" />
+        <button type="button" onclick="addUserAccount()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">+ Create User</button>
       </div>
+      <div id="usersList" class="flex flex-wrap gap-2 pt-1"></div>
     </section>
   </main>
 
-  <!-- Login Modal -->
-  <div id="loginModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-slate-900">User Login / Switch Account</h3>
-        <button id="loginCloseBtn" type="button" onclick="closeLoginModal()" class="text-slate-500 font-bold">✕</button>
+  <!-- Transformer Model BOM Detail Modal -->
+  <div id="modelBomModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this)closeModelBomModal()">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+        <div>
+          <h3 id="modelBomModalTitle" class="text-base font-extrabold text-slate-900">Model BOM Items</h3>
+          <p class="text-[11px] text-slate-500">All 46 BOM items, HS codes, quantities, and unit prices.</p>
+        </div>
+        <button type="button" onclick="closeModelBomModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700">Close ✕</button>
       </div>
-      <div class="space-y-3 text-xs">
-        <label class="block space-y-1 font-semibold text-slate-700">
-          <span>Select User</span>
-          <select id="loginUserSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"></select>
-        </label>
-        <label class="block space-y-1 font-semibold text-slate-700">
-          <span>Password</span>
-          <input id="loginPasswordInput" type="password" placeholder="Enter password" onkeydown="if(event.key==='Enter')submitLogin()" class="w-full rounded-lg border border-slate-300 px-3 py-2">
-        </label>
-        <p id="loginErrorMsg" class="hidden text-xs font-semibold text-rose-600"></p>
-      </div>
-      <div class="flex justify-end gap-2 text-xs">
-        <button id="loginCancelBtn" type="button" onclick="closeLoginModal()" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold">Cancel</button>
-        <button type="button" onclick="submitLogin()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Login</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Model BOM Modal -->
-  <div id="modelModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 space-y-4 shadow-xl max-h-[85vh] flex flex-col">
-      <div class="flex items-center justify-between">
-        <h3 id="modelModalTitle" class="text-base font-bold text-slate-900">Model BOM Items</h3>
-        <button type="button" onclick="closeModelModal()" class="px-3 py-1 rounded-lg border border-slate-300 text-xs font-semibold">Close</button>
-      </div>
-      <div id="modelModalBody" class="overflow-y-auto divide-y divide-slate-100 text-xs"></div>
+      <div id="modelBomModalBody" class="p-5 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
     </div>
   </div>
 
   <script>
-    const STORE_KEY = 'adv_hub_state_v28';
-    const ETH_HS_TAX_MAP = {
-      '8504-9000': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '8504 9000': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '8544-1110': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '8546-9000': { duty: 15, surtax: 10, soc: 3, vat: 15, wht: 0 },
-      '8481-4000': { duty: 10, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '8481-8090': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '7409-3100': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '9026-1000': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '9025-1900': { duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '4016-9300': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '4412-9900': { duty: 25, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '4808-4010': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '5906-1000': { duty: 25, surtax: 5, soc: 3, vat: 15, wht: 0 },
-      '3506-9900': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '4808-4000': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '4823-9000': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '7318-1500': { duty: 15, surtax: 10, soc: 3, vat: 15, wht: 0 },
-      '8311-1000': { duty: 10, surtax: 0, soc: 3, vat: 15, wht: 0 },
-      '7307-2200': { duty: 15, surtax: 0, soc: 3, vat: 15, wht: 0 }
-    };
+    const STORAGE_KEY = 'adv_hub_state_v28';
+    const SESSION_KEY = 'adv_hub_unlocked_v28';
+
+    let syncChannel = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        syncChannel = new BroadcastChannel('import_control_sync_v28');
+        syncChannel.onmessage = (ev) => {
+          if (ev.data?.type === 'STATE_UPDATED' && ev.data.state) {
+            state = ev.data.state;
+            renderAll();
+            showBanner(`Live update received from ${ev.data.user || 'another user'}.`, 'ok');
+          }
+        };
+      }
+    } catch (e) {}
+
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === STORAGE_KEY && ev.newValue) {
+        try {
+          state = JSON.parse(ev.newValue);
+          renderAll();
+        } catch (e) {}
+      }
+    });
 
     const MASTER_BOM_SEED = [
-      { desc: 'CRGO Core M3 For Transformers', hs: '8504-9000', unit: 'KGS.', totalQty: 462417.20, up: 4.00, lc1: 366029.26, lc2: 96387.94, lc3: 0 },
+      { desc: 'CRGO Core M3 For Transformers', hs: '8504-9000', unit: 'KGS.', totalQty: 462417.20, up: 4.00, lc1: 366029.26, lc2: 0, lc3: 0 },
       { desc: 'LV copper Strip', hs: '8544-1110', unit: 'KGS.', totalQty: 56919.60, up: 15.00, lc1: 47713.95, lc2: 9205.65, lc3: 0 },
-      { desc: 'HV Copper Wire', hs: '8544-1110', unit: 'KGS.', totalQty: 96137.20, up: 15.00, lc1: 70782.76, lc2: 9272.23, lc3: 16082.21 },
-      { desc: 'LV bushing with brass parts, seals 20mm', hs: '8546-9000', unit: 'Set', totalQty: 4064.00, up: 32.13, lc1: 1284.00, lc2: 880.00, lc3: 0 },
-      { desc: 'LV bushing with brass parts, seals 12mm', hs: '8546-9000', unit: 'Set', totalQty: 1592.00, up: 32.13, lc1: 1592.00, lc2: 0, lc3: 0 },
-      { desc: 'HV bushing 1080 mm with 12 mm brass parts, seals, arching horn', hs: '8546-9000', unit: 'Set', totalQty: 3048.00, up: 27.81, lc1: 1443.00, lc2: 891.00, lc3: 0 },
-      { desc: 'HV bushing 530 mm with brass parts, seals, arching horn 15 kva', hs: '8546-9000', unit: 'Set', totalQty: 714.00, up: 27.81, lc1: 714.00, lc2: 0, lc3: 0 },
-      { desc: 'Copper wire 2MM bare + PICC 2mm Radial', hs: '8544-1110', unit: 'KGS.', totalQty: 419.78, up: 15.00, lc1: 360.60, lc2: 59.18, lc3: 0 },
-      { desc: 'Air Relief Valve', hs: '8481-4000', unit: 'PCS.', totalQty: 1016.00, up: 0.55, lc1: 719.00, lc2: 297.00, lc3: 0 },
+      { desc: 'HV Copper Wire', hs: '8544-1110', unit: 'KGS.', totalQty: 96137.20, up: 15.00, lc1: 70782.76, lc2: 16082.21, lc3: 0 },
+      { desc: 'LV bushing with brass parts, seals 20mm', hs: '8546-9000', unit: 'Set', totalQty: 4064.00, up: 32.13, lc1: 2876.00, lc2: 0, lc3: 0 },
+      { desc: 'LV bushing with brass parts, seals 12mm', hs: '8546-9000', unit: 'Set', totalQty: 0, up: 32.13, lc1: 0, lc2: 0, lc3: 0 },
+      { desc: 'HV bushing 1080 mm with 12 mm brass parts, seals, arching horn', hs: '8546-9000', unit: 'Set', totalQty: 3048.00, up: 27.81, lc1: 2157.00, lc2: 0, lc3: 0 },
+      { desc: 'HV bushing 530 mm with brass parts, seals, arching horn 15 kva', hs: '8546-9000', unit: 'Set', totalQty: 0, up: 27.81, lc1: 0, lc2: 0, lc3: 0 },
+      { desc: 'Copper wire 2MM bare + PICC 2mm Radial', hs: '8544-1110', unit: 'KGS.', totalQty: 419.781, up: 15.00, lc1: 360.60, lc2: 59.18, lc3: 0 },
+      { desc: 'Air Relief Valve', hs: '8481-4000', unit: 'PCS.', totalQty: 1016.00, up: 0.55, lc1: 719.00, lc2: 0, lc3: 0 },
       { desc: 'Copper sheet 0.3 mm thick', hs: '7409-3100', unit: 'KGS.', totalQty: 1100.00, up: 15.00, lc1: 845.48, lc2: 254.52, lc3: 0 },
       { desc: 'Copper Flat', hs: '8544-1110', unit: 'KGS.', totalQty: 1477.00, up: 15.00, lc1: 1078.56, lc2: 398.44, lc3: 0 },
-      { desc: 'Linear Tap changer 36kv/10amp/5P/ L120', hs: '8504-9000', unit: 'PCS.', totalQty: 496.00, up: 29.47, lc1: 199.00, lc2: 297.00, lc3: 0 },
+      { desc: 'Linear Tap changer 36kv/10amp/5P/ L120', hs: '8504-9000', unit: 'PCS.', totalQty: 496.00, up: 29.47, lc1: 199.00, lc2: 0, lc3: 0 },
       { desc: 'Linear Tap changer 33kv/10amp/SP/ L120', hs: '8504-9000', unit: 'PCS.', totalQty: 202.00, up: 29.47, lc1: 202.00, lc2: 0, lc3: 0 },
       { desc: 'Tap changer 24kv/10amp/5P/linear (L=100)', hs: '8504-9000', unit: 'PCS.', totalQty: 238.00, up: 29.47, lc1: 238.00, lc2: 0, lc3: 0 },
       { desc: 'Tap changer 36kv/5amp/5P/linear (L=120)', hs: '8504-9000', unit: 'PCS.', totalQty: 80.00, up: 29.47, lc1: 80.00, lc2: 0, lc3: 0 },
-      { desc: 'PRV with nipple 40kpa', hs: '9026-1000', unit: 'PCS.', totalQty: 1016.00, up: 3.10, lc1: 719.00, lc2: 297.00, lc3: 0 },
-      { desc: 'Temp Guage with pocket 80mm', hs: '9025-1900', unit: 'PCS.', totalQty: 1016.00, up: 19.00, lc1: 719.00, lc2: 297.00, lc3: 0 },
-      { desc: 'Floating Oil Guage with PRV', hs: '9026-1000', unit: 'PCS.', totalQty: 1016.00, up: 14.53, lc1: 719.00, lc2: 297.00, lc3: 0 },
-      { desc: 'Drain Valve 25mm with 75x25 mm nipple and plug', hs: '8481-8090', unit: 'PCS.', totalQty: 1016.00, up: 12.00, lc1: 719.00, lc2: 297.00, lc3: 0 },
-      { desc: 'Transformer Cooling Fins (Radiators)', hs: '8504 9000', unit: 'KGS.', totalQty: 131948.90, up: 2.10, lc1: 88475.70, lc2: 43473.20, lc3: 0 },
-      { desc: 'cork gasket 50x8mm', hs: '4016-9300', unit: 'MT.', totalQty: 3275.50, up: 1.64, lc1: 2277.50, lc2: 998.00, lc3: 0 },
-      { desc: 'bakelite tube 9mmX12mm(6pcs)', hs: '4412-9900', unit: 'KGS.', totalQty: 276.18, up: 4.18, lc1: 172.18, lc2: 104.00, lc3: 0 },
+      { desc: 'PRV with nipple 40kpa', hs: '9026-1000', unit: 'PCS.', totalQty: 1016.00, up: 3.10, lc1: 719.00, lc2: 0, lc3: 0 },
+      { desc: 'Temp Guage with pocket 80mm', hs: '9025-1900', unit: 'PCS.', totalQty: 1016.00, up: 19.00, lc1: 719.00, lc2: 0, lc3: 0 },
+      { desc: 'Floating Oil Guage with PRV', hs: '9026-1000', unit: 'PCS.', totalQty: 1016.00, up: 14.53, lc1: 719.00, lc2: 0, lc3: 0 },
+      { desc: 'Drain Valve 25mm with 75×25 mm nipple and plug', hs: '8481-8090', unit: 'PCS.', totalQty: 1016.00, up: 12.00, lc1: 719.00, lc2: 0, lc3: 0 },
+      { desc: 'Transformer Cooling Fins (Radiators)', hs: '8504 9000', unit: 'KGS.', totalQty: 131948.90, up: 2.10, lc1: 88475.70, lc2: 0, lc3: 0 },
+      { desc: 'cork gasket 50×8mm', hs: '4016-9300', unit: 'MT.', totalQty: 3275.50, up: 1.64, lc1: 2277.50, lc2: 0, lc3: 0 },
+      { desc: 'bakelite tube 9mmX12mm(6pcs)', hs: '4412-9900', unit: 'KGS.', totalQty: 436.83, up: 4.18, lc1: 298.18, lc2: 0, lc3: 0 },
       { desc: 'bakelite tube 6mmX9mm(6pcs)', hs: '4412-9900', unit: 'KGS.', totalQty: 126.00, up: 4.18, lc1: 126.00, lc2: 0, lc3: 0 },
       { desc: 'bakelite strip 40x6mmx1M', hs: '4412-9900', unit: 'PCS.', totalQty: 2691.00, up: 1.40, lc1: 1877.00, lc2: 814.00, lc3: 0 },
       { desc: 'Crepe paper sleeve ID 8mm OD 12mm', hs: '4808-4010', unit: 'MT.', totalQty: 13208.00, up: 0.60, lc1: 9547.00, lc2: 3661.00, lc3: 0 },
@@ -552,154 +537,122 @@
       { desc: 'Cotton Sleeve', hs: '7307-2200', unit: 'KGS.', totalQty: 2284.00, up: 1.60, lc1: 1438.00, lc2: 846.00, lc3: 0 }
     ];
 
-    const TRANSFORMER_MODELS = ['50/15','100/15','200/15','315/15','400/15','50/33','100/33','200/33','315/33','400/33'];
+    const CARRIER_TRACK_URLS = {
+      ESL: 'https://www.eslss.com/index.php/tracking',
+      Maersk: 'https://www.maersk.com/tracking/',
+      MSC: 'https://www.msc.com/en/track-a-shipment',
+      'CMA CGM': 'https://www.cma-cgm.com/ebusiness/tracking',
+      'Hapag-Lloyd': 'https://www.hapag-lloyd.com/en/online-business/track/track-by-container-solution.html',
+      COSCO: 'https://lines.coscoshipping.com/home',
+      Evergreen: 'https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do'
+    };
+
+    let loginRequiredMode = false;
+
+    function fmt(n) {
+      return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showBanner(msg, type = 'ok') {
+      const box = document.getElementById('statusBanner');
+      const txt = document.getElementById('statusBannerText');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.className = `rounded-xl px-4 py-2.5 text-xs font-semibold border flex items-center justify-between gap-3 no-print ${
+        type === 'err' ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+      }`;
+      box.classList.remove('hidden');
+    }
+
+    function hideBanner() {
+      const box = document.getElementById('statusBanner');
+      if (box) box.classList.add('hidden');
+    }
+
+    function daysUntil(dateStr) {
+      if (!dateStr) return null;
+      const target = new Date(dateStr + 'T00:00:00');
+      if (isNaN(target.getTime())) return null;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return Math.round((target - today) / 86400000);
+    }
+
+    function reminderCardStyle(dateStr) {
+      const d = daysUntil(dateStr);
+      if (d === null) return { box: 'bg-slate-50 border-slate-200 text-slate-600', pill: 'bg-slate-200 text-slate-700', label: 'No Date Set' };
+      if (d < 0) return { box: 'bg-rose-600 border-rose-700 text-white shadow-md', pill: 'bg-white/20 text-white', label: `EXPIRED (${Math.abs(d)}d ago)` };
+      if (d <= 14) return { box: 'bg-rose-500 border-rose-600 text-white shadow-md', pill: 'bg-white/20 text-white', label: `URGENT — ${d}d left` };
+      if (d <= 30) return { box: 'bg-amber-400 border-amber-500 text-slate-950 shadow-sm', pill: 'bg-black/10 text-slate-950', label: `WARNING — ${d}d left` };
+      return { box: 'bg-emerald-500 border-emerald-600 text-white shadow-sm', pill: 'bg-white/20 text-white', label: `SAFE — ${d}d left` };
+    }
+
+    function reminderBadge(dateStr, label) {
+      const d = daysUntil(dateStr);
+      if (d === null) return `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">${label}: —</span>`;
+      if (d < 0) return `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">${label}: Exp (${Math.abs(d)}d)</span>`;
+      if (d <= 14) return `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">${label}: ${d}d</span>`;
+      if (d <= 30) return `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">${label}: ${d}d</span>`;
+      return `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">${label}: ${d}d</span>`;
+    }
 
     function defaultState() {
       return {
+        fxRate: 125,
         lcMeta: { bank: 'Commercial Bank of Ethiopia (CBE)', lcNumber: 'RI0110261ST', marginPct: 20, openDate: '2026-10-22', shipDate: '', expiryDate: '', settleDate: '' },
+        bulkMeta: { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 },
+        bulkCustomCols: [],
         lcRegister: [
           { tranche: '1st LC', bank: 'Emirates NBD / Local Bank', lcNumber: 'RI0110261ST', amountUsd: 3762811.55, marginPct: 20, openDate: '2026-10-22', shipDate: '', expiryDate: '' },
           { tranche: '2nd LC', bank: 'Emirates NBD / Local Bank', lcNumber: 'RI0212262ND', amountUsd: 390000.00, marginPct: 20, openDate: '2026-12-02', shipDate: '', expiryDate: '' }
         ],
-        bomRows: MASTER_BOM_SEED.map(x => ({ ...x, custom: {} })),
-        bomCustomCols: [],
-        bulkRows: [],
-        bulkCustomCols: [],
         containers: [],
-        users: [{ id: 'u1', name: 'Admin', role: 'Admin', password: '' }],
-        activeUserId: 'u1',
-        notifications: [],
         attachedDocs: [],
-        lastUpdatedAt: new Date().toISOString(),
-        lastUpdatedBy: 'Admin'
+        bomRows: [],
+        bulkRows: [],
+        users: [{ id: 'u-admin', name: 'Admin', role: 'Admin', password: '' }],
+        activeUserId: 'u-admin'
       };
-    }
-
-    const CARRIER_TRACK_URLS = {
-      ESL: () => 'https://www.eslse.et/',
-      MAERSK: (n) => `https://www.maersk.com/tracking/${encodeURIComponent(n || '')}`,
-      MSC: () => 'https://www.msc.com/en/track-a-shipment',
-      CMA: () => 'https://www.cma-cgm.com/ebusiness/tracking',
-      HAPAG: () => 'https://www.hapag-lloyd.com/en/online-business/track/track-by-booking-solution.html',
-      COSCO: () => 'https://elines.coscoshipping.com/ebusiness/cargoTracking',
-      EVERGREEN: () => 'https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do'
-    };
-
-    function renderContainers() {
-      const list = state.containers || [];
-      document.getElementById('containersTableBody').innerHTML = list.length ? list.map((c, i) => {
-        const carrier = c.carrier || 'ESL';
-        const trackUrl = (CARRIER_TRACK_URLS[carrier] || CARRIER_TRACK_URLS.ESL)(c.containerNo);
-        return `
-        <tr>
-          <td class="py-1.5 px-3 font-mono font-semibold">${esc(c.containerNo)}</td>
-          <td class="py-1.5 px-3 font-mono text-sky-800">${esc(c.bol)}</td>
-          <td class="py-1.5 px-3 font-semibold text-slate-700">${esc(carrier)}</td>
-          <td class="py-1.5 px-3">
-            <select onchange="updContainerStatus(${i},this.value)" class="rounded border border-slate-300 px-2 py-0.5 bg-white">
-              ${['At Origin Port','On Sea Vessel','Djibouti Port','Modjo / Customs','Delivered to Factory'].map(st => `<option ${c.status===st?'selected':''}>${st}</option>`).join('')}
-            </select>
-          </td>
-          <td class="py-1.5 px-3 tabular-nums">${esc(c.eta || '-')}</td>
-          <td class="py-1.5 px-3 text-slate-500">${esc(c.updatedBy || 'Admin')}</td>
-          <td class="py-1.5 px-3 text-center no-print space-x-2">
-            <a href="${trackUrl}" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-semibold hover:bg-sky-100">Track ↗</a>
-            <button type="button" onclick="state.containers.splice(${i},1);saveState(true);renderContainers()" class="text-rose-600 font-bold">✕</button>
-          </td>
-        </tr>
-      `;
-      }).join('') : `<tr><td colspan="7" class="py-4 text-center text-slate-400">No containers tracked yet.</td></tr>`;
-    }
-    function addContainerTrack() {
-      const containerNo = (document.getElementById('cntNumberInput').value || '').trim();
-      if (!containerNo) return showBanner('Enter a container number.', true);
-      const bol = (document.getElementById('cntBolInput').value || '').trim() || (state.lcMeta.lcNumber || '');
-      const carrier = document.getElementById('cntCarrierInput')?.value || 'ESL';
-      const status = document.getElementById('cntStatusInput').value;
-      const eta = document.getElementById('cntEtaInput').value;
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-      state.containers.unshift({ id: 'c' + Date.now(), containerNo, bol, carrier, status, eta, updatedBy: active ? active.name : 'Admin' });
-      document.getElementById('cntNumberInput').value = '';
-      document.getElementById('cntBolInput').value = '';
-      saveState(true); renderContainers(); showBanner(`Added container ${containerNo} (${carrier}).`);
-    }
-
-    const SESSION_KEY = 'adv_hub_unlocked_v28';
-    let loginRequiredMode = false;
-
-    function openLoginModal(forceLock = false) {
-      loginRequiredMode = forceLock;
-      document.getElementById('loginUserSelect').innerHTML = (state.users || []).map(u => `<option value="${u.id}" ${u.id === state.activeUserId ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`).join('');
-      document.getElementById('loginPasswordInput').value = '';
-      const errEl = document.getElementById('loginErrorMsg');
-      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
-      const closeBtn = document.getElementById('loginCloseBtn');
-      const cancelBtn = document.getElementById('loginCancelBtn');
-      if (closeBtn) closeBtn.classList.toggle('hidden', forceLock);
-      if (cancelBtn) cancelBtn.classList.toggle('hidden', forceLock);
-      document.getElementById('loginModal').classList.remove('hidden');
-      setTimeout(() => document.getElementById('loginPasswordInput')?.focus(), 50);
-    }
-    function closeLoginModal() {
-      if (loginRequiredMode) return;
-      document.getElementById('loginModal').classList.add('hidden');
-    }
-    function lockApp() {
-      sessionStorage.removeItem(SESSION_KEY);
-      openLoginModal(true);
-    }
-    function submitLogin() {
-      const id = document.getElementById('loginUserSelect').value;
-      const pwd = document.getElementById('loginPasswordInput').value;
-      const u = (state.users || []).find(x => x.id === id);
-      const errEl = document.getElementById('loginErrorMsg');
-      if (!u) return;
-      if (u.password && u.password !== pwd) {
-        if (errEl) {
-          errEl.textContent = 'Incorrect password. Please try again.';
-          errEl.classList.remove('hidden');
-        }
-        return showBanner('Incorrect password.', true);
-      }
-      state.activeUserId = u.id;
-      sessionStorage.setItem(SESSION_KEY, '1');
-      loginRequiredMode = false;
-      saveState(true);
-      renderUsers();
-      document.getElementById('loginModal').classList.add('hidden');
-      showBanner(`Signed in as ${u.name}.`);
     }
 
     let state = (() => {
       try {
-        const raw = localStorage.getItem(STORE_KEY);
-        if (raw) return { ...defaultState(), ...JSON.parse(raw) };
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!parsed.bomRows || parsed.bomRows.length === 0) parsed.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
+          return { ...defaultState(), ...parsed };
+        }
       } catch (e) {}
-      return defaultState();
+      const d = defaultState();
+      d.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
+      return d;
     })();
 
-    let _applyingRemote = false;
-    let syncChannel = null;
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        syncChannel = new BroadcastChannel('adv_ics_sync_v28');
-        syncChannel.onmessage = (ev) => {
-          if (!ev || !ev.data || ev.data.type !== 'state-update') return;
-          try {
-            const raw = localStorage.getItem(STORE_KEY);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed && Array.isArray(parsed.bomRows)) {
-                state = { ...defaultState(), ...parsed };
-                renderAll();
-                recalcBulk();
-              }
-            }
-          } catch (e) {}
-        };
+    function saveState(broadcast = false) {
+      state.lastUpdatedAt = new Date().toISOString();
+      const active = (state.users || []).find(x => x.id === state.activeUserId);
+      state.lastUpdatedBy = active ? active.name : 'Admin';
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        if (broadcast && syncChannel) {
+          syncChannel.postMessage({ type: 'STATE_UPDATED', state, user: state.lastUpdatedBy });
+        }
+        if (broadcast && window.__cloudSync && typeof window.__cloudSync.save === 'function') {
+          window.__cloudSync.save(state);
+        }
+      } catch (e) {
+        showBanner('Save warning: browser storage may be full. Download a JSON backup.', 'err');
       }
-    } catch (e) {
-      syncChannel = null;
     }
 
     window.onCloudStatusChange = (status) => {
@@ -707,13 +660,10 @@
       if (!badge) return;
       if (status === 'online') {
         badge.textContent = 'Live Cloud Sync ●';
-        badge.className = 'px-2 py-1 rounded-lg bg-emerald-500/30 border border-emerald-300/50 text-emerald-100 font-bold';
+        badge.className = 'text-[11px] font-bold bg-emerald-500/30 border border-emerald-300/50 text-emerald-100 px-2.5 py-1 rounded-full';
       } else if (status === 'error') {
         badge.textContent = 'Sync Warning';
-        badge.className = 'px-2 py-1 rounded-lg bg-rose-500/30 border border-rose-300/50 text-rose-100 font-bold';
-      } else {
-        badge.textContent = 'Local Only';
-        badge.className = 'px-2 py-1 rounded-lg bg-slate-500/30 border border-white/20 text-sky-100 font-semibold';
+        badge.className = 'text-[11px] font-bold bg-rose-500/30 border border-rose-300/50 text-rose-100 px-2.5 py-1 rounded-full';
       }
     };
 
@@ -722,739 +672,864 @@
       if (updatedAt && state.lastUpdatedAt && updatedAt <= state.lastUpdatedAt) return;
       try {
         const parsed = JSON.parse(payloadJson);
-        if (!parsed || !Array.isArray(parsed.bomRows)) return;
-        _applyingRemote = true;
+        if (!parsed) return;
         state = { ...defaultState(), ...parsed };
-        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
         renderAll();
-        recalcBulk();
-        _applyingRemote = false;
-        const msg = `Live Cloud update received from ${updatedBy || 'another user'}.`;
-        showBanner(msg);
-        sendBrowserNotification('IMPORT CONTROL SYSTEM', msg);
-      } catch (e) {
-        _applyingRemote = false;
-      }
+        showBanner(`Live update received from ${updatedBy || 'another user'}.`, 'ok');
+      } catch (e) {}
     };
-
-    function saveState(broadcast = true, note = '') {
-      state.lastUpdatedAt = new Date().toISOString();
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-      state.lastUpdatedBy = active ? active.name : 'Admin';
-      if (!Array.isArray(state.notifications)) state.notifications = [];
-      if (broadcast) {
-        const text = note || `${state.lastUpdatedBy} updated data.`;
-        state.notifications.unshift({ id: 'n' + Date.now(), text, by: state.lastUpdatedBy, at: state.lastUpdatedAt });
-        state.notifications = state.notifications.slice(0, 25);
-      }
-      try {
-        localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      } catch (e) {
-        showBanner('Save warning: browser storage is full (try removing large attached files or download a JSON Backup).', true);
-      }
-      updateSyncMetaLabel();
-      renderNotifications();
-      if (broadcast && syncChannel) {
-        try { syncChannel.postMessage({ type: 'state-update', at: state.lastUpdatedAt, by: state.lastUpdatedBy }); } catch (e) {}
-      }
-      if (broadcast && !_applyingRemote && window.__cloudSync && typeof window.__cloudSync.save === 'function') {
-        window.__cloudSync.save(state);
-      }
-    }
-
-    function enableBrowserNotifications() {
-      if (!('Notification' in window)) return showBanner('Browser notifications are not supported here.', true);
-      Notification.requestPermission().then(perm => {
-        if (perm === 'granted') {
-          showBanner('Browser notifications enabled for LC reminders & user updates.');
-          checkDueDateNotifications();
-        } else {
-          showBanner('Notification permission denied.', true);
-        }
-      });
-    }
-    function sendBrowserNotification(title, body) {
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try { new Notification(title, { body }); } catch (e) {}
-      }
-    }
-    function toggleNotifications() {
-      document.getElementById('notifPanel')?.classList.toggle('hidden');
-      renderNotifications();
-    }
-    function clearNotifications() {
-      state.notifications = [];
-      saveState(false);
-      renderNotifications();
-    }
-    function renderNotifications() {
-      const list = state.notifications || [];
-      const badge = document.getElementById('notifBadge');
-      if (badge) {
-        badge.textContent = list.length;
-        badge.classList.toggle('hidden', list.length === 0);
-      }
-      const box = document.getElementById('notifList');
-      if (!box) return;
-      box.innerHTML = list.length ? list.map(n => `
-        <div class="py-2">
-          <div class="font-medium text-slate-800">${esc(n.text)}</div>
-          <div class="text-[10px] text-slate-400">${esc(n.by || 'Admin')} · ${new Date(n.at).toLocaleString()}</div>
-        </div>
-      `).join('') : `<div class="py-4 text-center text-slate-400">No notifications yet.</div>`;
-    }
-    function checkDueDateNotifications() {
-      const alerts = [];
-      (state.lcRegister || []).forEach(lc => {
-        const sd = daysUntil(lc.shipDate);
-        const ed = daysUntil(lc.expiryDate);
-        if (sd !== null && sd <= 14) alerts.push(`${lc.tranche} (${lc.lcNumber}): Last shipment ${sd < 0 ? 'expired ' + Math.abs(sd) + 'd ago' : 'in ' + sd + 'd'}`);
-        if (ed !== null && ed <= 14) alerts.push(`${lc.tranche} (${lc.lcNumber}): LC expiry ${ed < 0 ? 'expired ' + Math.abs(ed) + 'd ago' : 'in ' + ed + 'd'}`);
-      });
-      if (alerts.length) {
-        sendBrowserNotification(`LC Reminder (${alerts.length})`, alerts[0]);
-      }
-    }
-
-    function updateSyncMetaLabel() {
-      const el = document.getElementById('lastSyncMeta');
-      if (!el) return;
-      const t = state.lastUpdatedAt ? new Date(state.lastUpdatedAt).toLocaleTimeString() : 'Ready';
-      el.textContent = `Last update: ${state.lastUpdatedBy || 'Admin'} @ ${t}`;
-    }
-
-    function broadcastUpdateNow() {
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-      const who = active ? active.name : 'Admin';
-      const msg = `${who} published a live update (${new Date().toLocaleTimeString()}).`;
-      saveState(true, msg);
-      renderAll();
-      copySyncCode();
-      showBanner(`Update broadcasted to all open sessions & Sync Code copied for other devices.`);
-      sendBrowserNotification('Advantage Hub Update', msg);
-    }
-    function fmt(n) {
-      return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-    function esc(s) {
-      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-    function showBanner(msg, isErr = false) {
-      const el = document.getElementById('statusBanner');
-      const txt = document.getElementById('statusBannerText');
-      txt.textContent = msg;
-      el.className = `rounded-xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3 ${isErr ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-sky-50 border-sky-300 text-sky-900'}`;
-      el.classList.remove('hidden');
-    }
-    function hideBanner() { document.getElementById('statusBanner').classList.add('hidden'); }
-
-    function daysUntil(dateStr) {
-      if (!dateStr) return null;
-      const target = new Date(dateStr + 'T00:00:00');
-      if (isNaN(target.getTime())) return null;
-      const now = new Date();
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return Math.round((target - today) / 86400000);
-    }
-
-    function reminderBadge(dateStr, label) {
-      const d = daysUntil(dateStr);
-      if (d === null) return `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">No date</span>`;
-      if (d < 0) return `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold">${label}: Expired (${Math.abs(d)}d)</span>`;
-      if (d <= 14) return `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">${label}: ${d}d left</span>`;
-      return `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">${label}: ${d}d left</span>`;
-    }
 
     function renderReminders() {
       const box = document.getElementById('reminderBanner');
-      const alerts = [];
-      (state.lcRegister || []).forEach(lc => {
-        const sd = daysUntil(lc.shipDate);
-        const ed = daysUntil(lc.expiryDate);
-        if (sd !== null && sd <= 14) alerts.push(`${lc.tranche} (${lc.lcNumber}): Last shipment ${sd < 0 ? 'expired ' + Math.abs(sd) + 'd ago' : 'in ' + sd + 'd'} [${lc.shipDate}]`);
-        if (ed !== null && ed <= 14) alerts.push(`${lc.tranche} (${lc.lcNumber}): LC expiry ${ed < 0 ? 'expired ' + Math.abs(ed) + 'd ago' : 'in ' + ed + 'd'} [${lc.expiryDate}]`);
-      });
-      if (!alerts.length) { box.classList.add('hidden'); return; }
-      box.className = 'rounded-2xl border p-4 space-y-1.5 no-print bg-amber-50 border-amber-300 text-amber-950';
-      box.innerHTML = `<div class="text-xs font-extrabold uppercase tracking-wide">LC Expiry &amp; Last Shipment Reminders (${alerts.length})</div><ul class="text-xs list-disc list-inside space-y-0.5">${alerts.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`;
-    }
-
-    function renderLcPoolCards() {
-      const lc1 = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
-      const lc2 = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
-      const lc3 = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
-      const totalUsd = lc1 + lc2 + lc3;
-      const fx = Number(state.fxRate ?? document.getElementById('bulkFxRate')?.value ?? 125);
-      const totalEtb = totalUsd * fx;
-      document.getElementById('lcPoolCards').innerHTML = `
-        <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-[11px] font-bold uppercase text-slate-500">1st LC Pool</div><div class="text-xl font-extrabold text-sky-900 tabular-nums mt-1">$${fmt(lc1)}</div></div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-[11px] font-bold uppercase text-slate-500">2nd LC Pool</div><div class="text-xl font-extrabold text-indigo-900 tabular-nums mt-1">$${fmt(lc2)}</div></div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-[11px] font-bold uppercase text-slate-500">3rd LC+ Pool</div><div class="text-xl font-extrabold text-purple-900 tabular-nums mt-1">$${fmt(lc3)}</div></div>
-        <div class="bg-slate-900 text-white rounded-2xl p-4 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-bold uppercase text-sky-200">Total LC (ETB @</span>
-            <input id="topFxRateInput" type="number" step="0.01" min="0" value="${fx || ''}" placeholder="Rate" oninput="updateGlobalFxRate(this.value)" class="w-20 rounded bg-slate-800 border border-sky-400/50 px-2 py-0.5 text-xs font-bold text-white text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-400">
-            <span class="text-[11px] font-bold uppercase text-sky-200">)</span>
+      if (!box) return;
+      const list = state.lcRegister || [];
+      if (!list.length) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.className = 'rounded-2xl border border-slate-200 bg-white shadow-sm p-4 space-y-3 no-print';
+      const cardsHtml = list.map(lc => {
+        const sStyle = reminderCardStyle(lc.shipDate);
+        const eStyle = reminderCardStyle(lc.expiryDate);
+        return `
+          <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-extrabold text-slate-900">${esc(lc.tranche || 'LC')} — <span class="font-mono text-sky-700">${esc(lc.lcNumber || 'No LC #')}</span></div>
+              <div class="text-[11px] text-slate-500 font-semibold">${esc(lc.bank || '')}</div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="rounded-xl border p-2.5 ${sStyle.box}">
+                <div class="text-[10px] font-bold uppercase opacity-90">Last Shipment Date</div>
+                <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.shipDate || 'Not Set')}</div>
+                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${sStyle.pill}">${sStyle.label}</span>
+              </div>
+              <div class="rounded-xl border p-2.5 ${eStyle.box}">
+                <div class="text-[10px] font-bold uppercase opacity-90">LC Expiry Date</div>
+                <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.expiryDate || 'Not Set')}</div>
+                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${eStyle.pill}">${eStyle.label}</span>
+              </div>
+            </div>
           </div>
-          <div id="totalLcEtbValue" class="text-xl font-extrabold tabular-nums">${fmt(totalEtb)}</div>
+        `;
+      }).join('');
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold text-slate-900">LC Expiry &amp; Last Shipment Monitor</h2>
+            <p class="text-[11px] text-slate-500">Green (&gt;30 days) · Yellow (15–30 days) · Red (≤14 days or Expired)</p>
+          </div>
+          <div class="flex items-center gap-1.5 text-[10px] font-bold">
+            <span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white">Safe</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">Warning</span>
+            <span class="px-2 py-0.5 rounded-full bg-rose-500 text-white">Urgent / Exp</span>
+          </div>
         </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${cardsHtml}</div>
       `;
     }
 
     function updateGlobalFxRate(val) {
-      const fx = Math.max(0, Number(val) || 0);
+      const fx = Math.max(0.01, Number(val) || 0);
       state.fxRate = fx;
-      const topFx = document.getElementById('topFxRateInput');
-      if (topFx && Number(topFx.value) !== fx) topFx.value = fx || '';
-      const bulkFx = document.getElementById('bulkFxRate');
-      if (bulkFx && Number(bulkFx.value) !== fx) bulkFx.value = fx || '';
-      const lc1 = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
-      const lc2 = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
-      const lc3 = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
-      const el = document.getElementById('totalLcEtbValue');
-      if (el) el.textContent = fmt((lc1 + lc2 + lc3) * fx);
       saveState(false);
+      renderLcPoolCards();
       renderLcRegister();
       recalcBulk();
     }
 
-    function updateLcMetaField(k, v) { state.lcMeta[k] = v; saveState(true); renderLcRegister(); }
-    function addLcRegisterEntry() {
-      state.lcRegister.push({ tranche: '3rd LC+', bank: state.lcMeta.bank || 'CBE', lcNumber: '', amountUsd: 0, marginPct: state.lcMeta.marginPct || 20, openDate: '', shipDate: '', expiryDate: '' });
-      saveState(true); renderLcRegister();
+    function renderLcPoolCards() {
+      const box = document.getElementById('lcPoolCards');
+      if (!box) return;
+      const fx = Number(state.fxRate ?? 125);
+      const lc1 = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
+      const lc2 = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
+      const lc3 = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
+      const totalUsd = lc1 + lc2 + lc3;
+      box.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-bold uppercase text-slate-500">1st LC Total (USD)</div>
+          <div class="text-xl font-extrabold text-sky-800 tabular-nums mt-1">$${fmt(lc1)}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-bold uppercase text-slate-500">2nd LC Total (USD)</div>
+          <div class="text-xl font-extrabold text-indigo-800 tabular-nums mt-1">$${fmt(lc2)}</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-bold uppercase text-slate-500">Combined LC Total (USD)</div>
+          <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">$${fmt(totalUsd)}</div>
+        </div>
+        <div class="bg-slate-900 text-white rounded-2xl shadow-sm p-4 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold uppercase text-sky-200">Total LC (ETB @ Rate)</span>
+            <input id="topFxRateInput" type="number" step="0.01" value="${fx}" oninput="updateGlobalFxRate(this.value)" class="w-20 rounded bg-slate-800 border border-sky-400/60 px-2 py-0.5 text-xs font-bold text-white text-right tabular-nums" />
+          </div>
+          <div class="text-xl font-extrabold tabular-nums">${fmt(totalUsd * fx)}</div>
+        </div>
+      `;
     }
-    function updLcRow(i, k, v) { state.lcRegister[i][k] = v; saveState(true); renderReminders(); renderLcRegister(); }
-    function delLcRow(i) { state.lcRegister.splice(i, 1); saveState(true); renderReminders(); renderLcRegister(); }
+
+    function syncPrimaryLcInputs() {
+      const sel = document.getElementById('lcTrancheSelect');
+      const idx = sel ? Number(sel.value) || 0 : 0;
+      const m = (state.lcRegister && state.lcRegister[idx]) ? state.lcRegister[idx] : (state.lcMeta || {});
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v ?? ''; };
+      setVal('lcBankInput', m.bank || '');
+      setVal('lcNumberInput', m.lcNumber || '');
+      setVal('lcMarginPctInput', m.marginPct ?? 20);
+      setVal('lcOpenDateInput', m.openDate || '');
+      setVal('lcShipDateInput', m.shipDate || '');
+      setVal('lcExpiryDateInput', m.expiryDate || '');
+      setVal('lcSettleDateInput', state.lcMeta?.settleDate || '');
+    }
+
+    function loadLcTrancheIntoForm(idxStr) {
+      const idx = Number(idxStr) || 0;
+      const r = state.lcRegister && state.lcRegister[idx];
+      if (!r) return;
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+      set('lcBankInput', r.bank || '');
+      set('lcNumberInput', r.lcNumber || '');
+      set('lcMarginPctInput', r.marginPct ?? 20);
+      set('lcOpenDateInput', r.openDate || '');
+      set('lcShipDateInput', r.shipDate || '');
+      set('lcExpiryDateInput', r.expiryDate || '');
+    }
+
+    function savePrimaryLcToRegister() {
+      const sel = document.getElementById('lcTrancheSelect');
+      const idx = sel ? Number(sel.value) || 0 : 0;
+      const bank = (document.getElementById('lcBankInput')?.value || '').trim();
+      const lcNumber = (document.getElementById('lcNumberInput')?.value || '').trim();
+      const marginPct = Number(document.getElementById('lcMarginPctInput')?.value) || 0;
+      const openDate = document.getElementById('lcOpenDateInput')?.value || '';
+      const shipDate = document.getElementById('lcShipDateInput')?.value || '';
+      const expiryDate = document.getElementById('lcExpiryDateInput')?.value || '';
+      const settleDate = document.getElementById('lcSettleDateInput')?.value || '';
+
+      if (!Array.isArray(state.lcRegister)) state.lcRegister = [];
+      const labels = ['1st LC', '2nd LC', '3rd LC+'];
+      while (state.lcRegister.length <= idx) {
+        state.lcRegister.push({ tranche: labels[state.lcRegister.length] || `${state.lcRegister.length + 1}th LC`, bank: '', lcNumber: '', amountUsd: 0, marginPct: 20, openDate: '', shipDate: '', expiryDate: '' });
+      }
+      Object.assign(state.lcRegister[idx], { bank, lcNumber, marginPct, openDate, shipDate, expiryDate });
+      if (idx === 0) {
+        state.lcMeta = { ...state.lcMeta, bank, lcNumber, marginPct, openDate, shipDate, expiryDate, settleDate };
+      }
+      saveState(true);
+      renderLcRegister();
+      renderReminders();
+      showBanner(`Saved ${state.lcRegister[idx].tranche} (${bank || 'Bank'}) to LC Table!`, 'ok');
+    }
+
+    function updateLcMetaField(k, v) {
+      const sel = document.getElementById('lcTrancheSelect');
+      const idx = sel ? Number(sel.value) || 0 : 0;
+      if (!state.lcMeta) state.lcMeta = {};
+      const val = (k === 'marginPct') ? (Number(v) || 0) : v;
+      if (idx === 0 || k === 'settleDate') state.lcMeta[k] = val;
+      if (state.lcRegister && state.lcRegister[idx] && ['bank', 'lcNumber', 'marginPct', 'openDate', 'shipDate', 'expiryDate'].includes(k)) {
+        state.lcRegister[idx][k] = val;
+      }
+      saveState(true);
+      renderLcRegister();
+      renderReminders();
+    }
+
+    function addLcRegisterRow() {
+      state.lcRegister.push({ tranche: `${state.lcRegister.length + 1}th LC`, bank: '', lcNumber: '', amountUsd: 0, marginPct: 20, openDate: '', shipDate: '', expiryDate: '' });
+      saveState(true);
+      renderLcRegister();
+      renderReminders();
+    }
+
+    function updateLcRegisterRow(i, k, v) {
+      if (!state.lcRegister[i]) return;
+      state.lcRegister[i][k] = ['amountUsd', 'marginPct'].includes(k) ? (Number(v) || 0) : v;
+      saveState(true);
+      renderLcRegister();
+      renderReminders();
+    }
+
+    function deleteLcRegisterRow(i) {
+      state.lcRegister.splice(i, 1);
+      saveState(true);
+      renderLcRegister();
+      renderReminders();
+    }
 
     function renderLcRegister() {
-      const m = state.lcMeta || {};
-      document.getElementById('lcBankInput').value = m.bank || '';
-      document.getElementById('lcNumberInput').value = m.lcNumber || '';
-      document.getElementById('lcMarginInput').value = m.marginPct ?? 20;
-      document.getElementById('lcOpenInput').value = m.openDate || '';
-      document.getElementById('lcShipInput').value = m.shipDate || '';
-      document.getElementById('lcExpiryInput').value = m.expiryDate || '';
-      document.getElementById('lcSettleInput').value = m.settleDate || '';
-
+      const tbody = document.getElementById('lcRegisterBody');
+      if (!tbody) return;
+      const fx = Number(state.fxRate ?? 125);
       const totalMarginUsd = (state.lcRegister || []).reduce((s, r) => s + (Number(r.amountUsd) || 0) * ((Number(r.marginPct) || 0) / 100), 0);
-      const fx = Number(state.fxRate ?? document.getElementById('bulkFxRate')?.value ?? 125);
-      document.getElementById('marginSummaryPill').textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginUsd * fx)} ETB)`;
-
-      document.getElementById('lcRegisterBody').innerHTML = (state.lcRegister || []).map((r, i) => `
-        <tr>
-          <td class="py-1.5 px-2"><input value="${esc(r.tranche)}" onchange="updLcRow(${i},'tranche',this.value)" class="w-20 rounded border border-slate-300 px-2 py-1 font-semibold"></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.bank)}" onchange="updLcRow(${i},'bank',this.value)" class="w-44 rounded border border-slate-300 px-2 py-1"></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.lcNumber)}" onchange="updLcRow(${i},'lcNumber',this.value)" class="w-32 rounded border border-slate-300 px-2 py-1 font-mono"></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.amountUsd || 0}" onchange="updLcRow(${i},'amountUsd',Number(this.value)||0)" class="w-28 rounded border border-slate-300 px-2 py-1 text-right tabular-nums"></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.marginPct || 0}" onchange="updLcRow(${i},'marginPct',Number(this.value)||0)" class="w-16 rounded border border-slate-300 px-2 py-1 text-right tabular-nums"></td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.openDate||'')}" onchange="updLcRow(${i},'openDate',this.value)" class="rounded border border-slate-300 px-1.5 py-1"></td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.shipDate||'')}" onchange="updLcRow(${i},'shipDate',this.value)" class="rounded border border-slate-300 px-1.5 py-1"></td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.expiryDate||'')}" onchange="updLcRow(${i},'expiryDate',this.value)" class="rounded border border-slate-300 px-1.5 py-1"></td>
-          <td class="py-1.5 px-2 space-y-1">${reminderBadge(r.shipDate,'Ship')} ${reminderBadge(r.expiryDate,'Exp')}</td>
-          <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="delLcRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+      const badge = document.getElementById('marginSummaryBadge');
+      if (badge) badge.textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginUsd * fx)} ETB)`;
+      tbody.innerHTML = (state.lcRegister || []).map((r, i) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-1.5 px-2"><input value="${esc(r.tranche)}" oninput="updateLcRegisterRow(${i},'tranche',this.value)" class="w-20 rounded border border-slate-200 px-1.5 py-1 font-semibold" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.bank)}" oninput="updateLcRegisterRow(${i},'bank',this.value)" class="w-36 rounded border border-slate-200 px-1.5 py-1" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.lcNumber)}" oninput="updateLcRegisterRow(${i},'lcNumber',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.amountUsd || 0}" oninput="updateLcRegisterRow(${i},'amountUsd',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.1" value="${r.marginPct || 0}" oninput="updateLcRegisterRow(${i},'marginPct',this.value)" class="w-16 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2"><input type="date" value="${esc(r.openDate || '')}" onchange="updateLcRegisterRow(${i},'openDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+          <td class="py-1.5 px-2"><input type="date" value="${esc(r.shipDate || '')}" onchange="updateLcRegisterRow(${i},'shipDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+          <td class="py-1.5 px-2"><input type="date" value="${esc(r.expiryDate || '')}" onchange="updateLcRegisterRow(${i},'expiryDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+          <td class="py-1.5 px-2 whitespace-nowrap space-x-1">${reminderBadge(r.shipDate, 'Ship')} ${reminderBadge(r.expiryDate, 'Exp')}</td>
+          <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteLcRegisterRow(${i})" class="text-rose-600 font-bold">✕</button></td>
         </tr>
       `).join('');
     }
 
-    function renderModelSummaryGrid() {
-      const totalFob = state.bomRows.reduce((s, r) => s + (Number(r.totalQty) || 0) * (Number(r.up) || 0), 0);
-      document.getElementById('modelSummaryGrid').innerHTML = TRANSFORMER_MODELS.map((m, idx) => {
-        const factor = 0.012 + idx * 0.004;
-        return `
-          <button type="button" onclick="openModelModal('${m}')" class="text-left bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 rounded-xl p-3 transition">
-            <div class="text-[10px] font-bold uppercase text-slate-400">${m.split('/')[0]} KVA · ${m.split('/')[1]} KV</div>
-            <div class="text-lg font-extrabold text-slate-900 mt-0.5">${m}</div>
-            <div class="flex justify-between text-[11px] text-slate-600 mt-2 tabular-nums">
-              <span>${state.bomRows.length} BOM</span>
-              <span class="font-semibold text-sky-900">$${fmt(totalFob * factor)}</span>
-            </div>
-          </button>
-        `;
-      }).join('');
+    function addContainerRow() {
+      state.containers.push({ lcNo: state.lcMeta?.lcNumber || '', carrier: 'ESL', containerNo: '', bolNo: '', eta: '', status: 'In Transit' });
+      saveState(true);
+      renderContainers();
     }
 
-    function openModelModal(model) {
-      document.getElementById('modelModalTitle').textContent = `${model} — Full BOM Items (${state.bomRows.length})`;
-      document.getElementById('modelModalBody').innerHTML = state.bomRows.map((r, i) => `
-        <div class="py-2 flex items-center justify-between gap-3">
-          <div>
-            <div class="font-semibold text-slate-900">${i + 1}. ${esc(r.desc)} <span class="font-mono text-sky-700">(${esc(r.hs)})</span></div>
-            <div class="text-[11px] text-slate-500">Total: ${fmt(r.totalQty)} ${esc(r.unit)} · 1st LC: ${fmt(r.lc1)} · 2nd LC: ${fmt(r.lc2)}</div>
-          </div>
-          <div class="font-bold text-slate-900 tabular-nums">$${fmt(r.up)}</div>
-        </div>
-      `).join('');
-      document.getElementById('modelModal').classList.remove('hidden');
-    }
-    function closeModelModal() { document.getElementById('modelModal').classList.add('hidden'); }
-
-    function addBomRow() { state.bomRows.push({ desc: 'New BOM Item', hs: '8504-9000', unit: 'KGS.', totalQty: 0, up: 0, lc1: 0, lc2: 0, lc3: 0, custom: {} }); saveState(true); renderMasterBom(); }
-    function addBomColumn() {
-      const label = prompt('New BOM column name (e.g. Supplier):');
-      if (!label) return;
-      state.bomCustomCols.push({ key: 'col_' + Date.now(), label: label.trim() });
-      saveState(true); renderMasterBom();
-    }
-    function delBomRow(i) { state.bomRows.splice(i, 1); saveState(true); renderMasterBom(); renderLcPoolCards(); }
-    function resetFullBom() {
-      state.bomRows = MASTER_BOM_SEED.map(x => ({ ...x, custom: {} }));
-      saveState(true); renderMasterBom(); renderLcPoolCards(); showBanner('Restored full 46-item 1st & 2nd LC BOM.');
+    function updateContainerRow(i, k, v) {
+      if (!state.containers[i]) return;
+      state.containers[i][k] = v;
+      saveState(true);
     }
 
-    function renderMasterBom() {
-      const q = (document.getElementById('bomSearchInput')?.value || '').trim().toLowerCase();
-      const cols = state.bomCustomCols || [];
-      document.getElementById('bomCountBadge').textContent = `${state.bomRows.length} Items`;
-
-      document.getElementById('bomThead').innerHTML = `
-        <tr>
-          <th class="py-2 px-2">#</th>
-          <th class="py-2 px-2 text-left">Item Description</th>
-          <th class="py-2 px-2 text-left">HS Code</th>
-          <th class="py-2 px-2 text-left">Unit</th>
-          <th class="py-2 px-2 text-right">Total Qty</th>
-          <th class="py-2 px-2 text-right">U/P ($)</th>
-          <th class="py-2 px-2 text-right">1st LC</th>
-          <th class="py-2 px-2 text-right">2nd LC</th>
-          <th class="py-2 px-2 text-right">3rd LC+</th>
-          <th class="py-2 px-2 text-right">Balance Qty</th>
-          <th class="py-2 px-2 text-right">Balance ($)</th>
-          ${cols.map(c => `<th class="py-2 px-2 text-left">${esc(c.label)}</th>`).join('')}
-          <th class="py-2 px-2 text-right">Total FOB ($)</th>
-          <th class="py-2 px-2 text-center no-print">Del</th>
-        </tr>
-      `;
-
-      let totQty = 0, totOrd = 0, totBalQty = 0, totBalUsd = 0, totFob = 0;
-      const rowsHtml = state.bomRows.map((r, i) => {
-        const totalQty = Number(r.totalQty) || 0;
-        const up = Number(r.up) || 0;
-        const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
-        const balQty = totalQty - ord;
-        const balUsd = balQty * up;
-        const fob = ord * up;
-        totQty += totalQty;
-        totOrd += ord;
-        totBalQty += balQty;
-        totBalUsd += balUsd;
-        totFob += fob;
-        if (q && !`${r.desc} ${r.hs}`.toLowerCase().includes(q)) return '';
-        const balQtyCls = balQty < 0 ? 'text-rose-700 font-bold' : (balQty > 0 ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold');
-        return `
-          <tr class="hover:bg-slate-50">
-            <td class="py-1.5 px-2 text-slate-400">${i + 1}</td>
-            <td class="py-1.5 px-2"><input value="${esc(r.desc)}" onchange="state.bomRows[${i}].desc=this.value;saveState(true)" class="w-56 rounded border border-slate-200 px-1.5 py-1"></td>
-            <td class="py-1.5 px-2"><input value="${esc(r.hs)}" onchange="state.bomRows[${i}].hs=this.value;saveState(true)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono"></td>
-            <td class="py-1.5 px-2"><input value="${esc(r.unit)}" onchange="state.bomRows[${i}].unit=this.value;saveState(true)" class="w-16 rounded border border-slate-200 px-1.5 py-1"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.totalQty}" onchange="state.bomRows[${i}].totalQty=Number(this.value)||0;saveState(true);renderMasterBom()" class="w-24 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.up}" onchange="state.bomRows[${i}].up=Number(this.value)||0;saveState(true);renderMasterBom();renderLcPoolCards()" class="w-20 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.lc1}" onchange="state.bomRows[${i}].lc1=Number(this.value)||0;saveState(true);renderMasterBom();renderLcPoolCards()" class="w-24 rounded border border-sky-200 px-1.5 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.lc2}" onchange="state.bomRows[${i}].lc2=Number(this.value)||0;saveState(true);renderMasterBom();renderLcPoolCards()" class="w-24 rounded border border-indigo-200 px-1.5 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.lc3}" onchange="state.bomRows[${i}].lc3=Number(this.value)||0;saveState(true);renderMasterBom();renderLcPoolCards()" class="w-20 rounded border border-purple-200 px-1.5 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right tabular-nums ${balQtyCls}">${fmt(balQty)}</td>
-            <td class="py-1.5 px-2 text-right tabular-nums ${balQtyCls}">$${fmt(balUsd)}</td>
-            ${cols.map(c => `<td class="py-1.5 px-2"><input value="${esc((r.custom||{})[c.key]||'')}" onchange="state.bomRows[${i}].custom=state.bomRows[${i}].custom||{};state.bomRows[${i}].custom['${c.key}']=this.value;saveState(true)" class="w-28 rounded border border-slate-200 px-1.5 py-1"></td>`).join('')}
-            <td class="py-1.5 px-2 text-right font-semibold tabular-nums">$${fmt(fob)}</td>
-            <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="delBomRow(${i})" class="text-rose-600 font-bold">✕</button></td>
-          </tr>
-        `;
-      }).join('');
-
-      document.getElementById('bomTbody').innerHTML = rowsHtml || `<tr><td colspan="14" class="py-6 text-center text-slate-400">No matching BOM rows.</td></tr>`;
-      document.getElementById('bomTotalsBar').innerHTML = `
-        <span>Total BOM Qty: <strong>${fmt(totQty)}</strong></span>
-        <span>Total Ordered (LCs): <strong class="text-sky-800">${fmt(totOrd)}</strong></span>
-        <span>Balance Qty: <strong class="${totBalQty < 0 ? 'text-rose-700' : 'text-amber-700'}">${fmt(totBalQty)}</strong></span>
-        <span>Balance USD: <strong class="${totBalUsd < 0 ? 'text-rose-700' : 'text-amber-700'}">$${fmt(totBalUsd)}</strong></span>
-        <span>Combined LC FOB: <strong class="text-emerald-700">$${fmt(totFob)}</strong></span>
-      `;
-    }
-
-    function loadMasterSummaryIntoBulk() {
-      state.bulkRows = state.bomRows.map(r => {
-        const tax = ETH_HS_TAX_MAP[r.hs] || { duty: 10, surtax: 0, soc: 3, vat: 15, wht: 0 };
-        return {
-          desc: r.desc, hs: r.hs, partialLc: state.lcMeta.lcNumber || 'RI0110261ST',
-          up: Number(r.up) || 0, p1: Number(r.lc1) || 0, p2: Number(r.lc2) || 0, p3: Number(r.lc3) || 0,
-          duty: tax.duty, surtax: tax.surtax, soc: tax.soc, vat: tax.vat, wht: 0, custom: {}
-        };
-      });
-      saveState(true); recalcBulk(); showBanner(`Loaded ${state.bulkRows.length} items into Bulk Customs Calculator.`);
-    }
-    function addBulkRow() { state.bulkRows.push({ desc: 'Custom Item', hs: '8504-9000', partialLc: state.lcMeta.lcNumber || '', up: 0, p1: 0, p2: 0, p3: 0, duty: 5, surtax: 0, soc: 3, vat: 15, wht: 0, custom: {} }); saveState(true); recalcBulk(); }
-    function addBulkColumn() {
-      const label = prompt('New Customs column name:');
-      if (!label) return;
-      state.bulkCustomCols.push({ key: 'col_' + Date.now(), label: label.trim() });
-      saveState(true); recalcBulk();
-    }
-    function clearBulkRows() { state.bulkRows = []; saveState(true); recalcBulk(); }
-
-    function recalcBulk() {
-      const bulkFxEl = document.getElementById('bulkFxRate');
-      const fx = Math.max(0.01, Number(state.fxRate ?? bulkFxEl.value ?? 125));
-      if (bulkFxEl && document.activeElement !== bulkFxEl && Number(bulkFxEl.value) !== fx) bulkFxEl.value = fx;
-      const seaUsd = Math.max(0, Number(document.getElementById('bulkSeaFreightUsd').value) || 0);
-      const corridorPct = Math.max(0, Number(document.getElementById('bulkCorridor').value) || 0);
-      const inlandBaseTotal = Math.max(0, Number(document.getElementById('bulkInlandTotalEtb').value) || 0);
-      const inlandEffectiveTotal = inlandBaseTotal * (corridorPct / 100);
-      const insTotal = Math.max(0, Number(document.getElementById('bulkInsuranceTotalEtb').value) || 0);
-      const surFilter = document.getElementById('bulkSurtaxFilter').value;
-      const q = (document.getElementById('bulkSearchInput').value || '').trim().toLowerCase();
-      const cols = state.bulkCustomCols || [];
-
-      const rows = state.bulkRows || [];
-      const totalFobUsd = rows.reduce((s, r) => s + ((Number(r.p1)||0)+(Number(r.p2)||0)+(Number(r.p3)||0))*(Number(r.up)||0), 0);
-
-      document.getElementById('bulkThead').innerHTML = `
-        <tr>
-          <th class="py-2 px-2 text-left">Item</th>
-          <th class="py-2 px-2 text-left">HS</th>
-          <th class="py-2 px-2 text-left min-w-[140px]">Partial LC #</th>
-          <th class="py-2 px-2 text-right">U/P ($)</th>
-          <th class="py-2 px-2 text-right">1st</th>
-          <th class="py-2 px-2 text-right">2nd</th>
-          <th class="py-2 px-2 text-right">3rd</th>
-          <th class="py-2 px-2 text-right">FOB ($)</th>
-          <th class="py-2 px-2 text-right">Sea (ETB)</th>
-          <th class="py-2 px-2 text-right">Inland</th>
-          <th class="py-2 px-2 text-right">Ins.</th>
-          <th class="py-2 px-2 text-right">CIF (ETB)</th>
-          <th class="py-2 px-2 text-right">Duty%</th>
-          <th class="py-2 px-2 text-right">Sur%</th>
-          <th class="py-2 px-2 text-right">Soc%</th>
-          <th class="py-2 px-2 text-right">VAT%</th>
-          <th class="py-2 px-2 text-right">WHT%</th>
-          ${cols.map(c => `<th class="py-2 px-2 text-left">${esc(c.label)}</th>`).join('')}
-          <th class="py-2 px-2 text-right">Total Tax</th>
-          <th class="py-2 px-2 text-center no-print">Del</th>
-        </tr>
-      `;
-
-      let sumDuty = 0, sumSur = 0, sumSoc = 0, sumVat = 0, sumWht = 0, sumCif = 0, shown = 0;
-      const html = rows.map((r, i) => {
-        const qty = (Number(r.p1)||0)+(Number(r.p2)||0)+(Number(r.p3)||0);
-        const fobUsd = qty * (Number(r.up)||0);
-        const share = totalFobUsd > 0 ? fobUsd / totalFobUsd : (rows.length ? 1 / rows.length : 0);
-        const seaEtb = seaUsd * share * fx;
-        const inlandEtb = inlandEffectiveTotal * share;
-        const insEtb = insTotal * share;
-        const cifEtb = fobUsd * fx + seaEtb + inlandEtb + insEtb;
-
-        const duty = cifEtb * ((Number(r.duty)||0)/100);
-        const sur = (cifEtb + duty) * ((Number(r.surtax)||0)/100);
-        const soc = cifEtb * ((Number(r.soc)||0)/100);
-        const vat = (cifEtb + duty + sur + soc) * ((Number(r.vat)||0)/100);
-        const wht = cifEtb * ((Number(r.wht)||0)/100);
-        const totalTax = duty + sur + soc + vat + wht;
-
-        if (surFilter === 'WITH' && (Number(r.surtax)||0) <= 0) return '';
-        if (surFilter === 'NONE' && (Number(r.surtax)||0) > 0) return '';
-        if (q && !`${r.desc} ${r.hs} ${r.partialLc}`.toLowerCase().includes(q)) return '';
-
-        shown++;
-        sumDuty += duty; sumSur += sur; sumSoc += soc; sumVat += vat; sumWht += wht; sumCif += cifEtb;
-
-        return `
-          <tr class="hover:bg-slate-50">
-            <td class="py-1.5 px-2"><input value="${esc(r.desc)}" onchange="state.bulkRows[${i}].desc=this.value;saveState(true)" class="w-40 rounded border border-slate-200 px-1.5 py-1"></td>
-            <td class="py-1.5 px-2"><input value="${esc(r.hs)}" onchange="state.bulkRows[${i}].hs=this.value;saveState(true)" class="w-20 rounded border border-slate-200 px-1.5 py-1 font-mono"></td>
-            <td class="py-1.5 px-2"><input value="${esc(r.partialLc||'')}" onchange="state.bulkRows[${i}].partialLc=this.value;saveState(true)" class="w-36 rounded border border-sky-200 px-2 py-1 font-mono"></td>
-            <td class="py-1.5 px-2 text-right tabular-nums">${fmt(r.up)}</td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.p1}" onchange="state.bulkRows[${i}].p1=Number(this.value)||0;saveState(true);recalcBulk()" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.p2}" onchange="state.bulkRows[${i}].p2=Number(this.value)||0;saveState(true);recalcBulk()" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.p3}" onchange="state.bulkRows[${i}].p3=Number(this.value)||0;saveState(true);recalcBulk()" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right tabular-nums">$${fmt(fobUsd)}</td>
-            <td class="py-1.5 px-2 text-right tabular-nums">${fmt(seaEtb)}</td>
-            <td class="py-1.5 px-2 text-right tabular-nums">${fmt(inlandEtb)}</td>
-            <td class="py-1.5 px-2 text-right tabular-nums">${fmt(insEtb)}</td>
-            <td class="py-1.5 px-2 text-right font-semibold tabular-nums">${fmt(cifEtb)}</td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.duty}" onchange="state.bulkRows[${i}].duty=Number(this.value)||0;saveState(true);recalcBulk()" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.surtax}" onchange="state.bulkRows[${i}].surtax=Number(this.value)||0;saveState(true);recalcBulk()" class="w-12 rounded border ${r.surtax>0?'border-amber-400 bg-amber-50':'border-slate-200'} px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.soc}" onchange="state.bulkRows[${i}].soc=Number(this.value)||0;saveState(true);recalcBulk()" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.vat}" onchange="state.bulkRows[${i}].vat=Number(this.value)||0;saveState(true);recalcBulk()" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            <td class="py-1.5 px-2 text-right"><input type="number" step="0.5" value="${r.wht}" onchange="state.bulkRows[${i}].wht=Number(this.value)||0;saveState(true);recalcBulk()" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums"></td>
-            ${cols.map(c => `<td class="py-1.5 px-2"><input value="${esc((r.custom||{})[c.key]||'')}" onchange="state.bulkRows[${i}].custom=state.bulkRows[${i}].custom||{};state.bulkRows[${i}].custom['${c.key}']=this.value;saveState(true)" class="w-24 rounded border border-slate-200 px-1.5 py-1"></td>`).join('')}
-            <td class="py-1.5 px-2 text-right font-bold text-slate-900 tabular-nums">${fmt(totalTax)}</td>
-            <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="state.bulkRows.splice(${i},1);saveState(true);recalcBulk()" class="text-rose-600 font-bold">✕</button></td>
-          </tr>
-        `;
-      }).join('');
-
-      document.getElementById('bulkTbody').innerHTML = html || `<tr><td colspan="20" class="py-6 text-center text-slate-400">Click "+ Load Master BOM" to populate customs rows.</td></tr>`;
-
-      const grandTax = sumDuty + sumSur + sumSoc + sumVat + sumWht;
-      document.getElementById('taxSummaryCards').innerHTML = `
-        <div class="rounded-xl border border-slate-200 p-3 bg-slate-50"><div class="text-[10px] font-bold uppercase text-slate-500">Customs Duty</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${fmt(sumDuty)} ETB</div></div>
-        <div class="rounded-xl border border-amber-200 p-3 bg-amber-50/70"><div class="text-[10px] font-bold uppercase text-amber-800">Surtax</div><div class="text-sm font-extrabold text-amber-900 mt-0.5">${fmt(sumSur)} ETB</div></div>
-        <div class="rounded-xl border border-sky-200 p-3 bg-sky-50/70"><div class="text-[10px] font-bold uppercase text-sky-800">Social Welfare</div><div class="text-sm font-extrabold text-sky-900 mt-0.5">${fmt(sumSoc)} ETB</div></div>
-        <div class="rounded-xl border border-indigo-200 p-3 bg-indigo-50/70"><div class="text-[10px] font-bold uppercase text-indigo-800">VAT</div><div class="text-sm font-extrabold text-indigo-900 mt-0.5">${fmt(sumVat)} ETB</div></div>
-        <div class="rounded-xl border border-emerald-200 p-3 bg-emerald-50/70"><div class="text-[10px] font-bold uppercase text-emerald-800">WHT (Mfg 0%)</div><div class="text-sm font-extrabold text-emerald-900 mt-0.5">${fmt(sumWht)} ETB</div></div>
-        <div class="rounded-xl p-3 bg-slate-900 text-white"><div class="text-[10px] font-bold uppercase text-sky-200">Grand Total Tax</div><div class="text-sm font-extrabold mt-0.5">${fmt(grandTax)} ETB</div></div>
-      `;
-      document.getElementById('bulkFooterSummary').innerHTML = `
-        <span>Showing: <strong>${shown} Items</strong></span>
-        <span>Batch Partial FOB: <strong>$${fmt(totalFobUsd)}</strong></span>
-        <span>Inland (${corridorPct}% of ${fmt(inlandBaseTotal)}): <strong class="text-sky-800">${fmt(inlandEffectiveTotal)} ETB</strong></span>
-        <span>Total CIF: <strong>${fmt(sumCif)} ETB</strong></span>
-        <span>Total Customs Taxes: <strong class="text-rose-700">${fmt(grandTax)} ETB</strong></span>
-      `;
+    function deleteContainerRow(i) {
+      state.containers.splice(i, 1);
+      saveState(true);
+      renderContainers();
     }
 
     function renderContainers() {
+      const tbody = document.getElementById('containerTableBody');
+      if (!tbody) return;
       const list = state.containers || [];
-      document.getElementById('containersTableBody').innerHTML = list.length ? list.map((c, i) => `
-        <tr>
-          <td class="py-1.5 px-3 font-mono font-semibold">${esc(c.containerNo)}</td>
-          <td class="py-1.5 px-3 font-mono text-sky-800">${esc(c.bol)}</td>
-          <td class="py-1.5 px-3">
-            <select onchange="updContainerStatus(${i},this.value)" class="rounded border border-slate-300 px-2 py-0.5 bg-white">
-              ${['At Origin Port','On Sea Vessel','Djibouti Port','Modjo / Customs','Delivered to Factory'].map(st => `<option ${c.status===st?'selected':''}>${st}</option>`).join('')}
-            </select>
-          </td>
-          <td class="py-1.5 px-3 tabular-nums">${esc(c.eta || '-')}</td>
-          <td class="py-1.5 px-3 text-slate-500">${esc(c.updatedBy || 'Admin')}</td>
-          <td class="py-1.5 px-3 text-center no-print"><button type="button" onclick="state.containers.splice(${i},1);saveState(true);renderContainers()" class="text-rose-600 font-bold">✕</button></td>
-        </tr>
-      `).join('') : `<tr><td colspan="6" class="py-4 text-center text-slate-400">No containers tracked yet.</td></tr>`;
-    }
-    function addContainerTrack() {
-      const containerNo = (document.getElementById('cntNumberInput').value || '').trim();
-      if (!containerNo) return showBanner('Enter a container number.', true);
-      const bol = (document.getElementById('cntBolInput').value || '').trim() || (state.lcMeta.lcNumber || '');
-      const status = document.getElementById('cntStatusInput').value;
-      const eta = document.getElementById('cntEtaInput').value;
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-      state.containers.unshift({ id: 'c' + Date.now(), containerNo, bol, status, eta, updatedBy: active ? active.name : 'Admin' });
-      document.getElementById('cntNumberInput').value = '';
-      document.getElementById('cntBolInput').value = '';
-      saveState(true); renderContainers(); showBanner(`Added container ${containerNo}.`);
-    }
-    function updContainerStatus(i, val) {
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-      state.containers[i].status = val;
-      state.containers[i].updatedBy = active ? active.name : 'Admin';
-      saveState(true); renderContainers();
-    }
-
-    function addUserAccount() {
-      if ((state.users || []).length >= 7) return showBanner('Maximum 7 users allowed.', true);
-      const name = (document.getElementById('newUserName').value || '').trim();
-      const password = (document.getElementById('newUserPassword').value || '').trim();
-      const role = document.getElementById('newUserRole').value;
-      if (!name) return showBanner('Enter a user name.', true);
-      if (password.length < 4) return showBanner('Password is required (minimum 4 characters).', true);
-      state.users.push({ id: 'u' + Date.now(), name, role, password });
-      document.getElementById('newUserName').value = '';
-      document.getElementById('newUserPassword').value = '';
-      saveState(true, `Added new authorized user: ${name}`);
-      renderUsers();
-      showBanner(`Added user ${name} with password protection.`);
-    }
-    function setUserPassword(i) {
-      const pwd = prompt(`Set new password for ${state.users[i].name}:`);
-      if (pwd === null) return;
-      state.users[i].password = pwd.trim();
-      saveState(true); renderUsers(); showBanner(`Updated password for ${state.users[i].name}.`);
-    }
-    function renderUsers() {
-      const active = (state.users || []).find(u => u.id === state.activeUserId) || state.users[0];
-      document.getElementById('currentUserBadge').textContent = active ? `${active.name} (${active.role})` : 'Admin';
-      document.getElementById('usersTableBody').innerHTML = (state.users || []).map((u, i) => `
-        <tr>
-          <td class="py-1.5 px-3 font-semibold">${esc(u.name)}</td>
-          <td class="py-1.5 px-3">${esc(u.role)}</td>
-          <td class="py-1.5 px-3">${u.password ? '<span class="text-emerald-700 font-semibold">Password Set</span>' : '<span class="text-slate-400">Open (No Password)</span>'}</td>
-          <td class="py-1.5 px-3 text-center no-print space-x-2">
-            <button type="button" onclick="setUserPassword(${i})" class="px-2 py-0.5 rounded border border-slate-300 hover:bg-slate-50">Set Password</button>
-            ${i > 0 ? `<button type="button" onclick="state.users.splice(${i},1);saveState(true);renderUsers()" class="text-rose-600 font-bold">✕</button>` : ''}
-          </td>
-        </tr>
-      `).join('');
+      tbody.innerHTML = list.length ? list.map((c, i) => {
+        const trackUrl = CARRIER_TRACK_URLS[c.carrier] || CARRIER_TRACK_URLS.ESL;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2"><input value="${esc(c.lcNo)}" oninput="updateContainerRow(${i},'lcNo',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2">
+              <select onchange="updateContainerRow(${i},'carrier',this.value);renderContainers()" class="rounded border border-slate-200 px-1.5 py-1 bg-white">
+                ${Object.keys(CARRIER_TRACK_URLS).map(k => `<option value="${k}" ${c.carrier === k ? 'selected' : ''}>${k}</option>`).join('')}
+              </select>
+            </td>
+            <td class="py-1.5 px-2"><input value="${esc(c.containerNo)}" oninput="updateContainerRow(${i},'containerNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.bolNo)}" oninput="updateContainerRow(${i},'bolNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.eta)}" oninput="updateContainerRow(${i},'eta',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" placeholder="ETA / Port" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.status)}" oninput="updateContainerRow(${i},'status',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2 no-print"><a href="${trackUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-sky-50 border border-sky-200 text-sky-700 font-bold hover:bg-sky-100">Track ↗</a></td>
+            <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteContainerRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+          </tr>
+        `;
+      }).join('') : `<tr><td colspan="8" class="py-5 text-center text-slate-400">No containers added yet. Click "+ Add Container".</td></tr>`;
     }
 
     function handleDocumentUpload(ev) {
-      const file = ev.target.files && ev.target.files[0];
+      const file = ev.target.files?.[0];
       if (!file) return;
-      const lower = file.name.toLowerCase();
-      const isTextData = /\.(json|csv|tsv|txt|md)$/i.test(lower);
-
-      if (!Array.isArray(state.attachedDocs)) state.attachedDocs = [];
-      const active = (state.users || []).find(u => u.id === state.activeUserId);
-
-      // Record attachment metadata (PDF, Excel, PNG, etc.)
-      const attachMeta = (dataUrl = '') => {
-        state.attachedDocs.unshift({
-          id: 'doc_' + Date.now(),
-          name: file.name,
-          type: file.type || (lower.split('.').pop() || 'file').toUpperCase(),
-          sizeKb: Math.max(1, Math.round(file.size / 1024)),
-          uploadedAt: new Date().toISOString(),
-          uploadedBy: active ? active.name : 'Admin',
-          dataUrl
-        });
-        // Keep up to 15 attachments to avoid exceeding localStorage limits
-        state.attachedDocs = state.attachedDocs.slice(0, 15);
-        saveState(true, `Attached document: ${file.name}`);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (!Array.isArray(state.attachedDocs)) state.attachedDocs = [];
+        state.attachedDocs.push({ name: file.name, type: file.type, size: file.size, dataUrl: reader.result });
+        saveState(false);
         renderAttachedDocs();
+        showBanner(`Attached document: ${file.name}`, 'ok');
       };
-
-      if (isTextData) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const text = String(reader.result || '');
-          try {
-            if (lower.endsWith('.json')) {
-              const parsed = JSON.parse(text);
-              if (Array.isArray(parsed.bomRows)) state.bomRows = parsed.bomRows;
-              else if (Array.isArray(parsed)) state.bomRows = parsed;
-            } else {
-              const lines = text.split(/\r?\n/).filter(l => l.trim());
-              const rows = [];
-              lines.forEach((line, idx) => {
-                const parts = line.split(/[,;\t]/).map(s => s.trim());
-                if (idx === 0 && /desc|item|specification/i.test(parts[0] || '')) return;
-                if (parts.length >= 2) {
-                  rows.push({
-                    desc: parts[0], hs: parts[1] || '8504-9000', unit: parts[2] || 'KGS.',
-                    totalQty: Number(parts[3]) || 0, up: Number(parts[4]) || 0,
-                    lc1: Number(parts[5]) || 0, lc2: Number(parts[6]) || 0, lc3: Number(parts[7]) || 0, custom: {}
-                  });
-                }
-              });
-              if (rows.length) state.bomRows = rows;
-            }
-            attachMeta('');
-            renderAll();
-            document.getElementById('loadedDocInfo').firstElementChild.innerHTML = `Active Document: <strong>${esc(file.name)}</strong> (${state.bomRows.length} items)`;
-            showBanner(`Loaded "${file.name}" (${state.bomRows.length} items).`);
-          } catch (err) {
-            showBanner('Could not parse document: ' + err.message, true);
-          }
-        };
-        reader.readAsText(file);
-      } else {
-        // Binary files: PDF, Excel (.xlsx/.xls), PNG/JPG, etc.
-        const reader = new FileReader();
-        reader.onload = () => {
-          // Only cache dataUrl in localStorage if under 1.5 MB to protect quota
-          const url = file.size <= 1572864 ? String(reader.result || '') : '';
-          attachMeta(url);
-          document.getElementById('loadedDocInfo').firstElementChild.innerHTML = `Attached File: <strong>${esc(file.name)}</strong> (${Math.max(1, Math.round(file.size / 1024))} KB)`;
-          showBanner(`Attached "${file.name}" (${url ? 'saved for download' : 'metadata saved; file > 1.5MB'}).`);
-        };
-        reader.readAsDataURL(file);
-      }
+      reader.readAsDataURL(file);
       ev.target.value = '';
+    }
+
+    function deleteAttachedDoc(i) {
+      state.attachedDocs.splice(i, 1);
+      saveState(false);
+      renderAttachedDocs();
     }
 
     function renderAttachedDocs() {
       const box = document.getElementById('attachedDocsList');
       if (!box) return;
-      const list = state.attachedDocs || [];
-      if (!list.length) {
-        box.innerHTML = '';
-        return;
-      }
-      box.innerHTML = list.map((d, i) => `
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
-          <div class="truncate">
-            <span class="font-semibold text-slate-800">${esc(d.name)}</span>
-            <span class="text-[10px] text-slate-500 ml-1.5">${esc(d.type)} · ${d.sizeKb} KB · by ${esc(d.uploadedBy || 'Admin')}</span>
-          </div>
-          <div class="flex items-center gap-2 no-print">
-            ${d.dataUrl ? `<a href="${d.dataUrl}" download="${esc(d.name)}" class="text-sky-700 font-semibold hover:underline">Download</a>` : `<span class="text-[10px] text-amber-700">Ref Only</span>`}
-            <button type="button" onclick="state.attachedDocs.splice(${i},1);saveState(true);renderAttachedDocs()" class="text-rose-600 font-bold">✕</button>
-          </div>
+      box.innerHTML = (state.attachedDocs || []).map((d, i) => `
+        <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+          <a href="${d.dataUrl}" download="${esc(d.name)}" class="truncate font-semibold text-sky-700 hover:underline">${esc(d.name)}</a>
+          <button type="button" onclick="deleteAttachedDoc(${i})" class="text-rose-600 font-bold shrink-0">✕</button>
         </div>
       `).join('');
     }
 
-    function exportJsonBackup() {
+    // Backup / Restore / Sync Code
+    function downloadBackupJson() {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `advantage-hub-backup-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(a.href);
-      showBanner('JSON backup downloaded.');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `import-control-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showBanner('Backup JSON downloaded.', 'ok');
     }
+
     function handleRestoreBackup(ev) {
-      const file = ev.target.files && ev.target.files[0];
+      const file = ev.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const parsed = JSON.parse(String(reader.result || ''));
-          if (!parsed || !Array.isArray(parsed.bomRows)) return showBanner('Invalid backup JSON.', true);
+          const parsed = JSON.parse(reader.result);
           state = { ...defaultState(), ...parsed };
-          saveState(true); renderAll(); recalcBulk();
-          showBanner(`Restored backup "${file.name}".`);
-        } catch (err) { showBanner('Restore failed: ' + err.message, true); }
+          saveState(true);
+          renderAll();
+          showBanner('Backup restored successfully.', 'ok');
+        } catch (e) {
+          showBanner('Invalid backup JSON file.', 'err');
+        }
       };
       reader.readAsText(file);
       ev.target.value = '';
     }
-    function exportBomCsv() {
-      const header = ['Item Description','HS Code','Unit','Total Qty','U/P','1st LC','2nd LC','3rd LC+','Balance Qty','Balance USD','Total FOB USD'];
-      const lines = [header.join(',')].concat(state.bomRows.map(r => {
-        const totalQty = Number(r.totalQty) || 0;
-        const up = Number(r.up) || 0;
-        const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
-        const balQty = totalQty - ord;
-        const balUsd = balQty * up;
-        const fob = ord * up;
-        return [r.desc,r.hs,r.unit,totalQty,up,r.lc1,r.lc2,r.lc3,balQty.toFixed(2),balUsd.toFixed(2),fob.toFixed(2)].map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(',');
-      }));
-      const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'master-bom.csv'; a.click(); URL.revokeObjectURL(a.href);
-    }
+
     function copySyncCode() {
       const code = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
-      const box = document.getElementById('syncCodeBox');
-      box.value = code; box.select();
-      try { document.execCommand('copy'); showBanner('Team Sync Code copied!'); } catch (e) { showBanner('Sync Code ready in box.'); }
+      const inp = document.getElementById('syncCodeInput');
+      if (inp) {
+        inp.value = code;
+        inp.select();
+        document.execCommand('copy');
+      }
+      showBanner('Team Sync Code copied to clipboard!', 'ok');
     }
+
     function applySyncCode() {
-      const raw = (document.getElementById('syncCodeBox').value || '').trim();
-      if (!raw) return showBanner('Paste a sync code first.', true);
+      const inp = document.getElementById('syncCodeInput');
+      const code = (inp?.value || '').trim();
+      if (!code) return showBanner('Paste a Team Sync Code first.', 'err');
       try {
-        const parsed = JSON.parse(decodeURIComponent(escape(atob(raw))));
-        if (!parsed || !Array.isArray(parsed.bomRows)) return showBanner('Invalid sync code.', true);
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(code))));
         state = { ...defaultState(), ...parsed };
-        saveState(true); renderAll(); recalcBulk();
-        showBanner('Applied Team Sync Code.');
-      } catch (err) { showBanner('Sync failed: ' + err.message, true); }
+        saveState(true);
+        renderAll();
+        showBanner('Team Sync Code applied across this app!', 'ok');
+      } catch (e) {
+        showBanner('Invalid Team Sync Code.', 'err');
+      }
     }
-    function exportHtmlFile() {
-      const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-      const blob = new Blob([html], { type: 'text/html' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'index.html'; a.click(); URL.revokeObjectURL(a.href);
+
+    function broadcastUpdateNow() {
+      saveState(true);
+      copySyncCode();
+      showBanner('Update broadcasted to open tabs and Sync Code copied!', 'ok');
+    }
+
+    // Master Summary BOM
+    function addBomRow() {
+      state.bomRows.push({ desc: 'New Item', hs: '', unit: 'PCS.', totalQty: 0, up: 0, lc1: 0, lc2: 0, lc3: 0 });
+      saveState(false);
+      renderBomTable();
+    }
+
+    function resetFullBom() {
+      state.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
+      saveState(false);
+      renderBomTable();
+      showBanner('Reset to full 46 BOM items.', 'ok');
+    }
+
+    function updateBomRow(i, k, v) {
+      if (!state.bomRows[i]) return;
+      state.bomRows[i][k] = ['totalQty', 'up', 'lc1', 'lc2', 'lc3'].includes(k) ? (Number(v) || 0) : v;
+      saveState(false);
+      renderBomTotals();
+    }
+
+    function deleteBomRow(i) {
+      state.bomRows.splice(i, 1);
+      saveState(false);
+      renderBomTable();
+    }
+
+    function renderBomTotals() {
+      const box = document.getElementById('bomTotalsBar');
+      if (!box) return;
+      let tQty = 0, tOrd = 0, tFob = 0, tBalQty = 0, tBalUsd = 0;
+      state.bomRows.forEach(r => {
+        const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
+        const bal = (Number(r.totalQty) || 0) - ord;
+        tQty += Number(r.totalQty) || 0;
+        tOrd += ord;
+        tFob += ord * (Number(r.up) || 0);
+        tBalQty += bal;
+        tBalUsd += bal * (Number(r.up) || 0);
+      });
+      box.innerHTML = `
+        <span>Items: <strong class="text-slate-900">${state.bomRows.length}</strong></span>
+        <span>Total BOM Qty: <strong class="text-slate-900">${fmt(tQty)}</strong></span>
+        <span>Total Ordered (LCs): <strong class="text-sky-700">${fmt(tOrd)}</strong></span>
+        <span>Combined LC FOB: <strong class="text-emerald-700">$${fmt(tFob)}</strong></span>
+        <span>Balance Qty: <strong class="text-amber-700">${fmt(tBalQty)}</strong></span>
+        <span>Balance ($): <strong class="text-amber-700">$${fmt(tBalUsd)}</strong></span>
+      `;
+    }
+
+    function renderBomTable() {
+      const tbody = document.getElementById('bomTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = state.bomRows.map((r, i) => {
+        const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
+        const balQty = (Number(r.totalQty) || 0) - ord;
+        const balUsd = balQty * (Number(r.up) || 0);
+        const fob = ord * (Number(r.up) || 0);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1 px-2 text-slate-400">${i + 1}</td>
+            <td class="py-1 px-2"><input value="${esc(r.desc)}" oninput="updateBomRow(${i},'desc',this.value)" class="w-56 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1 px-2"><input value="${esc(r.hs)}" oninput="updateBomRow(${i},'hs',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1 px-2"><input value="${esc(r.unit)}" oninput="updateBomRow(${i},'unit',this.value)" class="w-14 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.totalQty}" oninput="updateBomRow(${i},'totalQty',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.up}" oninput="updateBomRow(${i},'up',this.value)" class="w-16 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.lc1}" oninput="updateBomRow(${i},'lc1',this.value)" class="w-24 rounded border border-sky-200 bg-sky-50/40 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.lc2}" oninput="updateBomRow(${i},'lc2',this.value)" class="w-24 rounded border border-indigo-200 bg-indigo-50/40 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.lc3}" oninput="updateBomRow(${i},'lc3',this.value)" class="w-20 rounded border border-purple-200 bg-purple-50/40 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1 px-2 text-right tabular-nums font-semibold ${balQty > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmt(balQty)}</td>
+            <td class="py-1 px-2 text-right tabular-nums font-semibold ${balUsd > 0 ? 'text-amber-700' : 'text-emerald-700'}">$${fmt(balUsd)}</td>
+            <td class="py-1 px-2 text-right tabular-nums font-bold text-slate-900">$${fmt(fob)}</td>
+            <td class="py-1 px-2 text-center no-print"><button type="button" onclick="deleteBomRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+          </tr>
+        `;
+      }).join('');
+      renderBomTotals();
+    }
+
+    function exportBomCsv() {
+      const headers = ['No', 'Description', 'HS Code', 'Unit', 'Total Qty', 'Unit Price ($)', '1st LC', '2nd LC', '3rd LC+', 'Balance Qty', 'Balance ($)', 'Total FOB ($)'];
+      const rows = state.bomRows.map((r, i) => {
+        const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
+        const bal = (Number(r.totalQty) || 0) - ord;
+        return [i + 1, `"${String(r.desc).replace(/"/g, '""')}"`, r.hs, r.unit, r.totalQty, r.up, r.lc1, r.lc2, r.lc3, bal.toFixed(2), (bal * r.up).toFixed(2), (ord * r.up).toFixed(2)].join(',');
+      });
+      const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `import-control-bom-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // Bulk Customs Calculator (Persists FX, Sea Freight, Corridor, Inland, Insurance)
+    function updateBulkMetaField(k, v) {
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      state.bulkMeta[k] = (k === 'corridorPct') ? String(v) : (Number(v) || 0);
+      saveState(false);
+      recalcBulk();
+    }
+
+    function loadMasterSummaryIntoBulk() {
+      state.bulkRows = state.bomRows.map(r => {
+        return {
+          lcNo: state.lcMeta?.lcNumber || 'RI0110261ST',
+          desc: r.desc,
+          hs: r.hs,
+          up: Number(r.up) || 0,
+          p1: Number(r.lc1) || 0,
+          p2: Number(r.lc2) || 0,
+          p3: Number(r.lc3) || 0,
+          dutyPct: 5,
+          surtaxPct: 0,
+          socPct: 3,
+          vatPct: 15,
+          whtPct: 0,
+          bolBoe: ''
+        };
+      }).filter(x => (x.p1 + x.p2 + x.p3) > 0);
+      saveState(false);
+      renderBulkTable();
+    }
+
+    function addBulkRow() {
+      state.bulkRows.push({ lcNo: state.lcMeta?.lcNumber || '', desc: 'New Item', hs: '', up: 0, p1: 1, p2: 0, p3: 0, dutyPct: 5, surtaxPct: 0, socPct: 3, vatPct: 15, whtPct: 0, bolBoe: '', custom: {} });
+      saveState(false);
+      renderBulkTable();
+    }
+
+    function addBulkColumn() {
+      const label = prompt('New Customs column name (e.g. BOE Date, Remarks):');
+      if (!label || !label.trim()) return;
+      if (!Array.isArray(state.bulkCustomCols)) state.bulkCustomCols = [];
+      state.bulkCustomCols.push({ key: 'col_' + Date.now(), label: label.trim() });
+      saveState(false);
+      renderBulkTable();
+      showBanner(`Added column "${label.trim()}".`, 'ok');
+    }
+
+    function updateBulkCustomCell(i, key, val) {
+      if (!state.bulkRows[i]) return;
+      if (!state.bulkRows[i].custom) state.bulkRows[i].custom = {};
+      state.bulkRows[i].custom[key] = val;
+      saveState(false);
+    }
+
+    function clearBulkRows() {
+      state.bulkRows = [];
+      saveState(false);
+      renderBulkTable();
+    }
+
+    function updateBulkRow(i, k, v) {
+      if (!state.bulkRows[i]) return;
+      state.bulkRows[i][k] = ['up', 'p1', 'p2', 'p3', 'dutyPct', 'surtaxPct', 'socPct', 'vatPct', 'whtPct'].includes(k) ? (Number(v) || 0) : v;
+      saveState(false);
+      recalcBulk();
+    }
+
+    function deleteBulkRow(i) {
+      state.bulkRows.splice(i, 1);
+      saveState(false);
+      renderBulkTable();
+    }
+
+    function recalcBulk() {
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      const bulkFxEl = document.getElementById('bulkFxRate');
+      const seaEl = document.getElementById('bulkSeaFreightUsd');
+      const corEl = document.getElementById('bulkCorridor');
+      const inlEl = document.getElementById('bulkInlandTotalEtb');
+      const insEl = document.getElementById('bulkInsuranceTotalEtb');
+
+      const fx = Math.max(0.01, Number(state.fxRate ?? bulkFxEl?.value ?? 125));
+      if (bulkFxEl && document.activeElement !== bulkFxEl) bulkFxEl.value = fx;
+      if (seaEl && document.activeElement !== seaEl) seaEl.value = state.bulkMeta.seaFreightUsd ?? 0;
+      if (corEl && document.activeElement !== corEl) corEl.value = state.bulkMeta.corridorPct ?? '13.56';
+      if (inlEl && document.activeElement !== inlEl) inlEl.value = state.bulkMeta.inlandTotalEtb ?? 0;
+      if (insEl && document.activeElement !== insEl) insEl.value = state.bulkMeta.insuranceTotalEtb ?? 0;
+
+      const seaUsd = Math.max(0, Number(state.bulkMeta.seaFreightUsd) || 0);
+      const corridorPct = Math.max(0, Number(state.bulkMeta.corridorPct) || 0);
+      const inlandBaseTotal = Math.max(0, Number(state.bulkMeta.inlandTotalEtb) || 0);
+      const inlandEffectiveTotal = inlandBaseTotal * (corridorPct / 100);
+      const insTotal = Math.max(0, Number(state.bulkMeta.insuranceTotalEtb) || 0);
+
+      const getQty = (r) => (r.p1 !== undefined || r.p2 !== undefined || r.p3 !== undefined)
+        ? ((Number(r.p1) || 0) + (Number(r.p2) || 0) + (Number(r.p3) || 0))
+        : (Number(r.qty) || 0);
+
+      const totalFobUsd = state.bulkRows.reduce((s, r) => s + getQty(r) * (Number(r.up) || 0), 0);
+      let sumCif = 0, sumDuty = 0, sumSurtax = 0, sumSocial = 0, sumVat = 0, sumWht = 0, sumTax = 0;
+
+      state.bulkRows.forEach((r, i) => {
+        const fob = getQty(r) * (Number(r.up) || 0);
+        const share = totalFobUsd > 0 ? (fob / totalFobUsd) : 0;
+        const seaEtb = seaUsd * share * fx;
+        const inlandShare = inlandEffectiveTotal * share;
+        const insShare = insTotal * share;
+        const cifEtb = fob * fx + seaEtb + inlandShare + insShare;
+        const duty = cifEtb * ((Number(r.dutyPct) || 0) / 100);
+        const surtax = (cifEtb + duty) * ((Number(r.surtaxPct) || 0) / 100);
+        const social = cifEtb * ((Number(r.socPct ?? 3)) / 100);
+        const vat = (cifEtb + duty + surtax + social) * ((Number(r.vatPct ?? 15)) / 100);
+        const wht = cifEtb * ((Number(r.whtPct) || 0) / 100);
+        const tax = duty + surtax + social + vat + wht;
+
+        sumCif += cifEtb; sumDuty += duty; sumSurtax += surtax; sumSocial += social; sumVat += vat; sumWht += wht; sumTax += tax;
+
+        const el = (prefix) => document.getElementById(`${prefix}-${i}`);
+        if (el('bfob')) el('bfob').textContent = '$' + fmt(fob);
+        if (el('bsea')) el('bsea').textContent = fmt(seaEtb);
+        if (el('binl')) el('binl').textContent = fmt(inlandShare);
+        if (el('bins')) el('bins').textContent = fmt(insShare);
+        if (el('bcif')) el('bcif').textContent = fmt(cifEtb);
+        if (el('btax')) el('btax').textContent = fmt(tax);
+      });
+
+      const bar = document.getElementById('bulkTotalsBar');
+      if (bar) {
+        bar.innerHTML = `
+          <span>Batch Partial FOB: <strong class="text-slate-900">$${fmt(totalFobUsd)}</strong></span>
+          <span>Inland (${corridorPct}% of ${fmt(inlandBaseTotal)}): <strong class="text-sky-700">${fmt(inlandEffectiveTotal)} ETB</strong></span>
+          <span>Total CIF: <strong class="text-sky-800">${fmt(sumCif)} ETB</strong></span>
+          <span>Total Customs Taxes: <strong class="text-rose-700">${fmt(sumTax)} ETB</strong></span>
+        `;
+      }
+
+      const taxCards = document.getElementById('bulkTaxCards');
+      if (taxCards) {
+        taxCards.innerHTML = `
+          <div class="rounded-xl border border-slate-200 bg-white p-3">
+            <div class="text-[10px] font-bold uppercase text-slate-500">Customs Duty</div>
+            <div class="text-sm font-extrabold text-slate-900 tabular-nums mt-1">${fmt(sumDuty)} ETB</div>
+          </div>
+          <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <div class="text-[10px] font-bold uppercase text-amber-800">Surtax</div>
+            <div class="text-sm font-extrabold text-amber-900 tabular-nums mt-1">${fmt(sumSurtax)} ETB</div>
+          </div>
+          <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
+            <div class="text-[10px] font-bold uppercase text-sky-800">Social Welfare</div>
+            <div class="text-sm font-extrabold text-sky-900 tabular-nums mt-1">${fmt(sumSocial)} ETB</div>
+          </div>
+          <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+            <div class="text-[10px] font-bold uppercase text-indigo-800">VAT</div>
+            <div class="text-sm font-extrabold text-indigo-900 tabular-nums mt-1">${fmt(sumVat)} ETB</div>
+          </div>
+          <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <div class="text-[10px] font-bold uppercase text-emerald-800">WHT (Exempt)</div>
+            <div class="text-sm font-extrabold text-emerald-900 tabular-nums mt-1">Exempt (0.00)</div>
+          </div>
+          <div class="rounded-xl bg-slate-900 text-white p-3 shadow-sm">
+            <div class="text-[10px] font-bold uppercase text-sky-200">Grand Total Tax</div>
+            <div class="text-sm font-extrabold tabular-nums mt-1">${fmt(sumTax)} ETB</div>
+          </div>
+        `;
+      }
+    }
+
+    function renderBulkTable() {
+      const thead = document.getElementById('bulkTableHead');
+      const tbody = document.getElementById('bulkTableBody');
+      if (!tbody) return;
+      const customCols = Array.isArray(state.bulkCustomCols) ? state.bulkCustomCols : [];
+      if (thead) {
+        thead.innerHTML = `
+          <tr>
+            <th class="py-2 px-2">Item</th>
+            <th class="py-2 px-2">HS</th>
+            <th class="py-2 px-2">Partial LC #</th>
+            <th class="py-2 px-2 text-right">U/P ($)</th>
+            <th class="py-2 px-2 text-right">1st</th>
+            <th class="py-2 px-2 text-right">2nd</th>
+            <th class="py-2 px-2 text-right">3rd</th>
+            <th class="py-2 px-2 text-right">FOB ($)</th>
+            <th class="py-2 px-2 text-right">Sea (ETB)</th>
+            <th class="py-2 px-2 text-right">Inland</th>
+            <th class="py-2 px-2 text-right">Ins.</th>
+            <th class="py-2 px-2 text-right">CIF (ETB)</th>
+            <th class="py-2 px-2 text-right">Duty%</th>
+            <th class="py-2 px-2 text-right">Sur%</th>
+            <th class="py-2 px-2 text-right">Soc%</th>
+            <th class="py-2 px-2 text-right">VAT%</th>
+            <th class="py-2 px-2 text-right">WHT (Exempt)</th>
+            <th class="py-2 px-2">BOL / BOE</th>
+            ${customCols.map(c => `<th class="py-2 px-2">${esc(c.label)}</th>`).join('')}
+            <th class="py-2 px-2 text-right">Total Tax</th>
+            <th class="py-2 px-2 text-center no-print">Del</th>
+          </tr>
+        `;
+      }
+      const q = (document.getElementById('bulkSearch')?.value || '').trim().toLowerCase();
+      const rows = state.bulkRows.map((r, i) => ({ r, i })).filter(({ r }) => !q || String(r.desc).toLowerCase().includes(q) || String(r.hs).toLowerCase().includes(q));
+      tbody.innerHTML = rows.length ? rows.map(({ r, i }) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-1 px-2"><input value="${esc(r.desc)}" oninput="updateBulkRow(${i},'desc',this.value)" class="w-40 rounded border border-slate-200 px-1 py-1" /></td>
+          <td class="py-1 px-2"><input value="${esc(r.hs)}" oninput="updateBulkRow(${i},'hs',this.value)" class="w-20 rounded border border-slate-200 px-1 py-1 font-mono" /></td>
+          <td class="py-1 px-2"><input value="${esc(r.lcNo || '')}" oninput="updateBulkRow(${i},'lcNo',this.value)" class="w-28 rounded border border-sky-200 px-1.5 py-1 font-mono" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.up || 0}" oninput="updateBulkRow(${i},'up',this.value)" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.p1 ?? r.qty ?? 0}" oninput="updateBulkRow(${i},'p1',this.value)" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.p2 || 0}" oninput="updateBulkRow(${i},'p2',this.value)" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.01" value="${r.p3 || 0}" oninput="updateBulkRow(${i},'p3',this.value)" class="w-16 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td id="bfob-${i}" class="py-1 px-2 text-right tabular-nums font-semibold"></td>
+          <td id="bsea-${i}" class="py-1 px-2 text-right tabular-nums text-sky-700"></td>
+          <td id="binl-${i}" class="py-1 px-2 text-right tabular-nums"></td>
+          <td id="bins-${i}" class="py-1 px-2 text-right tabular-nums text-emerald-700"></td>
+          <td id="bcif-${i}" class="py-1 px-2 text-right tabular-nums font-bold"></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.5" value="${r.dutyPct ?? 5}" oninput="updateBulkRow(${i},'dutyPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.5" value="${r.surtaxPct ?? 0}" oninput="updateBulkRow(${i},'surtaxPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.5" value="${r.socPct ?? 3}" oninput="updateBulkRow(${i},'socPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><input type="number" step="0.5" value="${r.vatPct ?? 15}" oninput="updateBulkRow(${i},'vatPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1 px-2 text-right"><span class="inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[10px]">Exempt</span></td>
+          <td class="py-1 px-2"><input value="${esc(r.bolBoe || '')}" oninput="updateBulkRow(${i},'bolBoe',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" placeholder="BOL / BOE" /></td>
+          ${customCols.map(c => `<td class="py-1 px-2"><input value="${esc((r.custom && r.custom[c.key]) || '')}" oninput="updateBulkCustomCell(${i},'${esc(c.key)}',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>`).join('')}
+          <td id="btax-${i}" class="py-1 px-2 text-right tabular-nums font-bold text-slate-900"></td>
+          <td class="py-1 px-2 text-center no-print"><button type="button" onclick="deleteBulkRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+        </tr>
+      `).join('') : `<tr><td colspan="${20 + customCols.length}" class="py-6 text-center text-slate-400">Click "+ Load Master BOM" or "+ Add Row" to start calculating.</td></tr>`;
+      recalcBulk();
+    }
+
+    // User Management & Strict Login Lock
+    function addUserAccount() {
+      const name = (document.getElementById('newUserName').value || '').trim();
+      const role = document.getElementById('newUserRole').value;
+      const password = (document.getElementById('newUserPass').value || '').trim();
+      if (!name) return showBanner('Enter a user name.', 'err');
+      if (password.length < 4) return showBanner('Password must be at least 4 characters.', 'err');
+      state.users.push({ id: 'u-' + Date.now(), name, role, password });
+      document.getElementById('newUserName').value = '';
+      document.getElementById('newUserPass').value = '';
+      saveState(true);
+      renderUsers();
+      showBanner(`User "${name}" created with password protection.`, 'ok');
+    }
+
+    function renderUsers() {
+      const box = document.getElementById('usersList');
+      if (!box) return;
+      box.innerHTML = state.users.map(u => `
+        <span class="px-3 py-1 rounded-full text-xs font-semibold border ${u.id === state.activeUserId ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
+          ${esc(u.name)} (${esc(u.role)}) ${u.password ? '🔒' : '⚪'}
+        </span>
+      `).join('');
+      const active = state.users.find(x => x.id === state.activeUserId) || state.users[0];
+      const badge = document.getElementById('currentUserBadge');
+      if (badge && active) badge.textContent = `${active.name} (${active.role})`;
+    }
+
+    function openLoginModal(required = false) {
+      loginRequiredMode = required;
+      const modal = document.getElementById('loginModal');
+      const sel = document.getElementById('loginUserSelect');
+      const err = document.getElementById('loginError');
+      sel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
+      document.getElementById('loginPasswordInput').value = '';
+      err.classList.add('hidden');
+      document.getElementById('loginCancelBtn').classList.toggle('hidden', required);
+      document.getElementById('loginCloseBtn').classList.toggle('hidden', required);
+      modal.classList.remove('hidden');
+    }
+
+    function closeLoginModal() {
+      if (loginRequiredMode) return;
+      document.getElementById('loginModal').classList.add('hidden');
+    }
+
+    function submitLogin() {
+      const uid = document.getElementById('loginUserSelect').value;
+      const pass = document.getElementById('loginPasswordInput').value;
+      const u = state.users.find(x => x.id === uid);
+      const err = document.getElementById('loginError');
+      if (!u) return;
+      if (u.password && u.password !== pass) {
+        err.textContent = 'Incorrect password. Access denied.';
+        err.classList.remove('hidden');
+        return;
+      }
+      state.activeUserId = u.id;
+      sessionStorage.setItem(SESSION_KEY, '1');
+      loginRequiredMode = false;
+      saveState(false);
+      document.getElementById('loginModal').classList.add('hidden');
+      renderUsers();
+      showBanner(`Signed in as ${u.name}.`, 'ok');
+    }
+
+    function openModelBomModal(modelCode) {
+      const modal = document.getElementById('modelBomModal');
+      const title = document.getElementById('modelBomModalTitle');
+      const body = document.getElementById('modelBomModalBody');
+      if (!modal || !title || !body) return;
+      title.textContent = `${modelCode} — Full BOM Items (${state.bomRows.length})`;
+      body.innerHTML = state.bomRows.map((r, i) => `
+        <div class="py-2.5 flex items-start justify-between gap-3">
+          <div>
+            <div class="font-bold text-slate-900">${i + 1}. ${esc(r.desc)} <span class="font-mono text-sky-700 font-semibold">(${esc(r.hs)})</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">Total: ${fmt(r.totalQty)} ${esc(r.unit)} · 1st LC: ${fmt(r.lc1)} · 2nd LC: ${fmt(r.lc2)}</div>
+          </div>
+          <div class="font-extrabold text-slate-900 tabular-nums shrink-0">$${fmt(r.up)}</div>
+        </div>
+      `).join('');
+      modal.classList.remove('hidden');
+    }
+
+    function closeModelBomModal() {
+      const modal = document.getElementById('modelBomModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    const TRANSFORMER_MODELS = [
+      { code: '50/15', kva: '50 KVA', kv: '15 KV', totalUsd: 58713.04 },
+      { code: '100/15', kva: '100 KVA', kv: '15 KV', totalUsd: 78284.05 },
+      { code: '200/15', kva: '200 KVA', kv: '15 KV', totalUsd: 97855.07 },
+      { code: '315/15', kva: '315 KVA', kv: '15 KV', totalUsd: 117426.08 },
+      { code: '400/15', kva: '400 KVA', kv: '15 KV', totalUsd: 136997.09 },
+      { code: '50/33', kva: '50 KVA', kv: '33 KV', totalUsd: 156568.10 },
+      { code: '100/33', kva: '100 KVA', kv: '33 KV', totalUsd: 176139.12 },
+      { code: '200/33', kva: '200 KVA', kv: '33 KV', totalUsd: 195710.13 },
+      { code: '315/33', kva: '315 KVA', kv: '33 KV', totalUsd: 215281.14 },
+      { code: '400/33', kva: '400 KVA', kv: '33 KV', totalUsd: 234852.16 }
+    ];
+
+    function renderTransformerModels() {
+      const box = document.getElementById('transformerModelCards');
+      if (!box) return;
+      box.innerHTML = TRANSFORMER_MODELS.map(m => `
+        <button type="button" onclick="openModelBomModal('${esc(m.code)}')" class="text-left rounded-xl border border-slate-200 bg-white hover:border-sky-400 hover:shadow-sm p-3.5 transition">
+          <div class="text-[10px] font-bold uppercase text-slate-400">${esc(m.kva)} · ${esc(m.kv)}</div>
+          <div class="text-lg font-extrabold text-slate-900 mt-0.5">${esc(m.code)}</div>
+          <div class="flex items-center justify-between mt-2 text-xs">
+            <span class="text-slate-500 font-semibold">${state.bomRows.length} BOM</span>
+            <span class="text-sky-700 font-extrabold tabular-nums">$${fmt(m.totalUsd)}</span>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    if (typeof window.renderReminders !== 'function') {
+      window.renderReminders = function renderReminders() {
+        const box = document.getElementById('reminderBanner');
+        if (!box) return;
+        const list = state.lcRegister || [];
+        if (!list.length) {
+          box.classList.add('hidden');
+          return;
+        }
+        box.className = 'rounded-2xl border border-slate-200 bg-white shadow-sm p-4 space-y-3 no-print';
+        const cardsHtml = list.map(lc => {
+          const sStyle = reminderCardStyle(lc.shipDate);
+          const eStyle = reminderCardStyle(lc.expiryDate);
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold text-slate-900">${esc(lc.tranche || 'LC')} — <span class="font-mono text-sky-700">${esc(lc.lcNumber || 'No LC #')}</span></div>
+                <div class="text-[11px] text-slate-500 font-semibold">${esc(lc.bank || '')}</div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="rounded-xl border p-2.5 ${sStyle.box}">
+                  <div class="text-[10px] font-bold uppercase opacity-90">Last Shipment Date</div>
+                  <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.shipDate || 'Not Set')}</div>
+                  <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${sStyle.pill}">${sStyle.label}</span>
+                </div>
+                <div class="rounded-xl border p-2.5 ${eStyle.box}">
+                  <div class="text-[10px] font-bold uppercase opacity-90">LC Expiry Date</div>
+                  <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.expiryDate || 'Not Set')}</div>
+                  <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${eStyle.pill}">${eStyle.label}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">LC Expiry &amp; Last Shipment Monitor</h2>
+              <p class="text-[11px] text-slate-500">Green (&gt;30 days) · Yellow (15–30 days) · Red (≤14 days or Expired)</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-[10px] font-bold">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white">Safe</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">Warning</span>
+              <span class="px-2 py-0.5 rounded-full bg-rose-500 text-white">Urgent / Exp</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${cardsHtml}</div>
+        `;
+      };
     }
 
     function renderAll() {
-      const bulkFxEl = document.getElementById('bulkFxRate');
-      if (bulkFxEl && state.fxRate) bulkFxEl.value = state.fxRate;
-      renderReminders();
-      renderLcPoolCards();
-      renderLcRegister();
-      renderModelSummaryGrid();
-      renderMasterBom();
-      renderContainers();
-      renderUsers();
-      renderNotifications();
-      renderAttachedDocs();
-      updateSyncMetaLabel();
+      if (typeof renderReminders === 'function') renderReminders();
+      if (typeof renderLcPoolCards === 'function') renderLcPoolCards();
+      if (typeof renderTransformerModels === 'function') renderTransformerModels();
+      if (typeof syncPrimaryLcInputs === 'function') syncPrimaryLcInputs();
+      if (typeof renderLcRegister === 'function') renderLcRegister();
+      if (typeof renderContainers === 'function') renderContainers();
+      if (typeof renderAttachedDocs === 'function') renderAttachedDocs();
+      if (typeof renderBomTable === 'function') renderBomTable();
+      if (typeof renderBulkTable === 'function') renderBulkTable();
+      if (typeof renderUsers === 'function') renderUsers();
     }
 
-    renderAll();
-    if (!Array.isArray(state.bulkRows) || state.bulkRows.length === 0) {
-      loadMasterSummaryIntoBulk();
-    } else {
-      recalcBulk();
-    }
-    checkDueDateNotifications();
-    // Strict access: require login on every fresh open when any user has a password set
-    const hasAnyPassword = (state.users || []).some(u => u.password && u.password.length > 0);
-    if (hasAnyPassword && !sessionStorage.getItem(SESSION_KEY)) {
-      openLoginModal(true);
-    }
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      const hasAnyPassword = state.users.some(u => u.password && u.password.length > 0);
+      if (hasAnyPassword && sessionStorage.getItem(SESSION_KEY) !== '1') {
+        openLoginModal(true);
+      }
+    });
   </script>
 </body>
 </html>
