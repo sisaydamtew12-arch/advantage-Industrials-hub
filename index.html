@@ -275,6 +275,7 @@
         </div>
         <div class="flex items-center gap-2 no-print">
           <button type="button" onclick="resetFullBom()" class="px-3 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold">Reset Sample BOM</button>
+          <button type="button" onclick="addBomColumn()" class="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold">+ Add Column</button>
           <button type="button" onclick="addBomRow()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">+ Add BOM Item</button>
         </div>
       </div>
@@ -283,7 +284,7 @@
 
       <div class="overflow-x-auto border border-slate-200 rounded-xl">
         <table class="w-full text-xs text-left">
-          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+          <thead id="bomTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
             <tr>
               <th class="py-2 px-2">#</th>
               <th class="py-2 px-2">Item Description</th>
@@ -618,6 +619,7 @@
         containers: [],
         attachedDocs: [],
         bomRows: [],
+        bomCustomCols: [],
         bulkRows: [],
         users: [{ id: 'u-admin', name: 'Admin', role: 'Admin', password: '' }],
         activeUserId: 'u-admin'
@@ -1021,13 +1023,30 @@
 
     // Master Summary BOM
     function addBomRow() {
-      state.bomRows.push({ desc: 'New Item', hs: '', unit: 'PCS.', totalQty: 0, up: 0, lc1: 0, lc2: 0, lc3: 0 });
+      state.bomRows.push({ desc: 'New Item', hs: '', unit: 'PCS.', totalQty: 0, up: 0, lc1: 0, lc2: 0, lc3: 0, custom: {} });
       saveState(false);
       renderBomTable();
     }
 
+    function addBomColumn() {
+      const label = prompt('New BOM column name (e.g. Supplier, Remarks):');
+      if (!label || !label.trim()) return;
+      if (!Array.isArray(state.bomCustomCols)) state.bomCustomCols = [];
+      state.bomCustomCols.push({ key: 'bcol_' + Date.now(), label: label.trim() });
+      saveState(true);
+      renderBomTable();
+      showBanner(`Added BOM column "${label.trim()}".`, 'ok');
+    }
+
+    function updateBomCustomCell(i, key, val) {
+      if (!state.bomRows[i]) return;
+      if (!state.bomRows[i].custom) state.bomRows[i].custom = {};
+      state.bomRows[i].custom[key] = val;
+      saveState(true);
+    }
+
     function resetFullBom() {
-      state.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
+      state.bomRows = MASTER_BOM_SEED.map(x => ({ ...x, custom: {} }));
       saveState(false);
       renderBomTable();
       showBanner('Reset to full 46 BOM items.', 'ok');
@@ -1070,8 +1089,30 @@
     }
 
     function renderBomTable() {
+      const thead = document.getElementById('bomTableHead');
       const tbody = document.getElementById('bomTableBody');
       if (!tbody) return;
+      const customCols = Array.isArray(state.bomCustomCols) ? state.bomCustomCols : [];
+      if (thead) {
+        thead.innerHTML = `
+          <tr>
+            <th class="py-2 px-2">#</th>
+            <th class="py-2 px-2">Item Description</th>
+            <th class="py-2 px-2">HS Code</th>
+            <th class="py-2 px-2">Unit</th>
+            <th class="py-2 px-2 text-right">Total Qty</th>
+            <th class="py-2 px-2 text-right">U/P ($)</th>
+            <th class="py-2 px-2 text-right">1st LC</th>
+            <th class="py-2 px-2 text-right">2nd LC</th>
+            <th class="py-2 px-2 text-right">3rd LC+</th>
+            <th class="py-2 px-2 text-right">Balance Qty</th>
+            <th class="py-2 px-2 text-right">Balance ($)</th>
+            <th class="py-2 px-2 text-right">Total FOB ($)</th>
+            ${customCols.map(c => `<th class="py-2 px-2">${esc(c.label)}</th>`).join('')}
+            <th class="py-2 px-2 text-center no-print">Del</th>
+          </tr>
+        `;
+      }
       tbody.innerHTML = state.bomRows.map((r, i) => {
         const ord = (Number(r.lc1) || 0) + (Number(r.lc2) || 0) + (Number(r.lc3) || 0);
         const balQty = (Number(r.totalQty) || 0) - ord;
@@ -1091,6 +1132,7 @@
             <td class="py-1 px-2 text-right tabular-nums font-semibold ${balQty > 0 ? 'text-amber-700' : 'text-emerald-700'}">${fmt(balQty)}</td>
             <td class="py-1 px-2 text-right tabular-nums font-semibold ${balUsd > 0 ? 'text-amber-700' : 'text-emerald-700'}">$${fmt(balUsd)}</td>
             <td class="py-1 px-2 text-right tabular-nums font-bold text-slate-900">$${fmt(fob)}</td>
+            ${customCols.map(c => `<td class="py-1 px-2"><input value="${esc((r.custom && r.custom[c.key]) || '')}" oninput="updateBomCustomCell(${i},'${esc(c.key)}',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>`).join('')}
             <td class="py-1 px-2 text-center no-print"><button type="button" onclick="deleteBomRow(${i})" class="text-rose-600 font-bold">✕</button></td>
           </tr>
         `;
