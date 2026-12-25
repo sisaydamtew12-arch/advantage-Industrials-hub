@@ -303,7 +303,7 @@
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 text-xs">
         <label class="space-y-1 font-semibold text-slate-700">
           <span>FX Rate (ETB/USD)</span>
-          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="recalcBulk()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums">
+          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateGlobalFxRate(this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums">
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Sea Freight (USD)</span>
@@ -312,7 +312,7 @@
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Corridor</span>
           <select id="bulkCorridor" onchange="recalcBulk()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white">
-            <option value="13.58">DDL — 13.58%</option>
+            <option value="13.56">DDL — 13.56%</option>
             <option value="25.96">GAL — 25.96%</option>
           </select>
         </label>
@@ -904,8 +904,10 @@
     function updateGlobalFxRate(val) {
       const fx = Math.max(0, Number(val) || 0);
       state.fxRate = fx;
+      const topFx = document.getElementById('topFxRateInput');
+      if (topFx && Number(topFx.value) !== fx) topFx.value = fx || '';
       const bulkFx = document.getElementById('bulkFxRate');
-      if (bulkFx) bulkFx.value = fx || '';
+      if (bulkFx && Number(bulkFx.value) !== fx) bulkFx.value = fx || '';
       const lc1 = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
       const lc2 = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
       const lc3 = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
@@ -1091,9 +1093,11 @@
     function recalcBulk() {
       const bulkFxEl = document.getElementById('bulkFxRate');
       const fx = Math.max(0.01, Number(state.fxRate ?? bulkFxEl.value ?? 125));
-      if (bulkFxEl && Number(bulkFxEl.value) !== fx) bulkFxEl.value = fx;
+      if (bulkFxEl && document.activeElement !== bulkFxEl && Number(bulkFxEl.value) !== fx) bulkFxEl.value = fx;
       const seaUsd = Math.max(0, Number(document.getElementById('bulkSeaFreightUsd').value) || 0);
-      const inlandTotal = Math.max(0, Number(document.getElementById('bulkInlandTotalEtb').value) || 0);
+      const corridorPct = Math.max(0, Number(document.getElementById('bulkCorridor').value) || 0);
+      const inlandBaseTotal = Math.max(0, Number(document.getElementById('bulkInlandTotalEtb').value) || 0);
+      const inlandEffectiveTotal = inlandBaseTotal * (corridorPct / 100);
       const insTotal = Math.max(0, Number(document.getElementById('bulkInsuranceTotalEtb').value) || 0);
       const surFilter = document.getElementById('bulkSurtaxFilter').value;
       const q = (document.getElementById('bulkSearchInput').value || '').trim().toLowerCase();
@@ -1133,7 +1137,7 @@
         const fobUsd = qty * (Number(r.up)||0);
         const share = totalFobUsd > 0 ? fobUsd / totalFobUsd : (rows.length ? 1 / rows.length : 0);
         const seaEtb = seaUsd * share * fx;
-        const inlandEtb = inlandTotal * share;
+        const inlandEtb = inlandEffectiveTotal * share;
         const insEtb = insTotal * share;
         const cifEtb = fobUsd * fx + seaEtb + inlandEtb + insEtb;
 
@@ -1191,6 +1195,7 @@
       document.getElementById('bulkFooterSummary').innerHTML = `
         <span>Showing: <strong>${shown} Items</strong></span>
         <span>Batch Partial FOB: <strong>$${fmt(totalFobUsd)}</strong></span>
+        <span>Inland (${corridorPct}% of ${fmt(inlandBaseTotal)}): <strong class="text-sky-800">${fmt(inlandEffectiveTotal)} ETB</strong></span>
         <span>Total CIF: <strong>${fmt(sumCif)} ETB</strong></span>
         <span>Total Customs Taxes: <strong class="text-rose-700">${fmt(grandTax)} ETB</strong></span>
       `;
