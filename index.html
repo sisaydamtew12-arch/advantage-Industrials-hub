@@ -1420,9 +1420,19 @@
       sel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
       document.getElementById('loginPasswordInput').value = '';
       err.classList.add('hidden');
-      document.getElementById('loginCancelBtn').classList.toggle('hidden', required);
-      document.getElementById('loginCloseBtn').classList.toggle('hidden', required);
+      const cancelBtn = document.getElementById('loginCancelBtn');
+      const closeBtn = document.getElementById('loginCloseBtn');
+      const hideDismiss = true;
+      if (cancelBtn) {
+        cancelBtn.classList.toggle('hidden', hideDismiss);
+        cancelBtn.style.display = hideDismiss ? 'none' : '';
+      }
+      if (closeBtn) {
+        closeBtn.classList.toggle('hidden', hideDismiss);
+        closeBtn.style.display = hideDismiss ? 'none' : '';
+      }
       modal.classList.remove('hidden');
+      setTimeout(() => document.getElementById('loginPasswordInput')?.focus(), 50);
     }
 
     function closeLoginModal() {
@@ -1568,8 +1578,11 @@
     window.addEventListener('DOMContentLoaded', () => {
       renderAll();
       const hasAnyPassword = state.users.some(u => u.password && u.password.length > 0);
-      if (hasAnyPassword && sessionStorage.getItem(SESSION_KEY) !== '1') {
+      const isUnlocked = sessionStorage.getItem(SESSION_KEY) === '1';
+      if (hasAnyPassword && !isUnlocked) {
         openLoginModal(true);
+      } else {
+        openLoginModal(false);
       }
     });
   </script>
