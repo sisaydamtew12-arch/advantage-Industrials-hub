@@ -935,7 +935,7 @@
       document.getElementById('lcSettleInput').value = m.settleDate || '';
 
       const totalMarginUsd = (state.lcRegister || []).reduce((s, r) => s + (Number(r.amountUsd) || 0) * ((Number(r.marginPct) || 0) / 100), 0);
-      const fx = Number(document.getElementById('bulkFxRate')?.value) || 125;
+      const fx = Number(state.fxRate ?? document.getElementById('bulkFxRate')?.value ?? 125);
       document.getElementById('marginSummaryPill').textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginUsd * fx)} ETB)`;
 
       document.getElementById('lcRegisterBody').innerHTML = (state.lcRegister || []).map((r, i) => `
@@ -1089,7 +1089,9 @@
     function clearBulkRows() { state.bulkRows = []; saveState(true); recalcBulk(); }
 
     function recalcBulk() {
-      const fx = Math.max(0.01, Number(document.getElementById('bulkFxRate').value) || 125);
+      const bulkFxEl = document.getElementById('bulkFxRate');
+      const fx = Math.max(0.01, Number(state.fxRate ?? bulkFxEl.value ?? 125));
+      if (bulkFxEl && Number(bulkFxEl.value) !== fx) bulkFxEl.value = fx;
       const seaUsd = Math.max(0, Number(document.getElementById('bulkSeaFreightUsd').value) || 0);
       const inlandTotal = Math.max(0, Number(document.getElementById('bulkInlandTotalEtb').value) || 0);
       const insTotal = Math.max(0, Number(document.getElementById('bulkInsuranceTotalEtb').value) || 0);
@@ -1265,21 +1267,6 @@
         </tr>
       `).join('');
     }
-    function openLoginModal() {
-      document.getElementById('loginUserSelect').innerHTML = (state.users || []).map(u => `<option value="${u.id}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
-      document.getElementById('loginPasswordInput').value = '';
-      document.getElementById('loginModal').classList.remove('hidden');
-    }
-    function closeLoginModal() { document.getElementById('loginModal').classList.add('hidden'); }
-    function submitLogin() {
-      const id = document.getElementById('loginUserSelect').value;
-      const pwd = document.getElementById('loginPasswordInput').value;
-      const u = (state.users || []).find(x => x.id === id);
-      if (!u) return;
-      if (u.password && u.password !== pwd) return showBanner('Incorrect password.', true);
-      state.activeUserId = u.id;
-      saveState(true); renderUsers(); closeLoginModal(); showBanner(`Signed in as ${u.name}.`);
-    }
 
     function handleDocumentUpload(ev) {
       const file = ev.target.files && ev.target.files[0];
@@ -1437,6 +1424,8 @@
     }
 
     function renderAll() {
+      const bulkFxEl = document.getElementById('bulkFxRate');
+      if (bulkFxEl && state.fxRate) bulkFxEl.value = state.fxRate;
       renderReminders();
       renderLcPoolCards();
       renderLcRegister();
