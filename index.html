@@ -644,7 +644,11 @@
         state.notifications.unshift({ id: 'n' + Date.now(), text, by: state.lastUpdatedBy, at: state.lastUpdatedAt });
         state.notifications = state.notifications.slice(0, 25);
       }
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      } catch (e) {
+        showBanner('Save warning: browser storage is full (try removing large attached files or download a JSON Backup).', true);
+      }
       updateSyncMetaLabel();
       renderNotifications();
       if (broadcast && syncChannel) {
@@ -1337,7 +1341,11 @@
     }
 
     renderAll();
-    loadMasterSummaryIntoBulk();
+    if (!Array.isArray(state.bulkRows) || state.bulkRows.length === 0) {
+      loadMasterSummaryIntoBulk();
+    } else {
+      recalcBulk();
+    }
     checkDueDateNotifications();
     // Require login on every fresh open when any user has a password set
     const hasAnyPassword = (state.users || []).some(u => u.password && u.password.length > 0);
