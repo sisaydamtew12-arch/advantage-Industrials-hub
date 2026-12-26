@@ -24,18 +24,21 @@
 
     async function initCloudSync() {
       try {
-        if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
-        const firebaseConfig = JSON.parse(__firebase_config);
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'advantage-ics-v28';
+        const firebaseConfig = {
+          apiKey: "AIzaSyCzfCKLsxtEjwQIwPCVkYtKqQeG7XzR79Y",
+          authDomain: "advantage-import-control.firebaseapp.com",
+          projectId: "advantage-import-control",
+          storageBucket: "advantage-import-control.firebasestorage.app",
+          messagingSenderId: "73159540188",
+          appId: "1:73159540188:web:066019f56cd6a3ac4fa319",
+          measurementId: "G-79WH678JZ0"
+        };
+        const appId = 'advantage-ics-v28';
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
 
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
+        await signInAnonymously(auth);
         const user = auth.currentUser;
         if (!user) return;
 
@@ -70,7 +73,12 @@
           if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('error');
         });
       } catch (err) {
-        console.error('Cloud init error:', err);
+        if (err && err.code === 'auth/configuration-not-found') {
+          console.warn('Firebase Auth not enabled yet. Enable Anonymous Sign-in in Firebase Console -> Authentication.');
+        } else {
+          console.error('Cloud init error:', err);
+        }
+        if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('error');
       }
     }
     initCloudSync();
@@ -440,7 +448,13 @@
         <input id="newUserName" type="text" placeholder="Full Name" class="rounded-lg border border-slate-300 px-3 py-1.5" />
         <select id="newUserRole" class="rounded-lg border border-slate-300 px-3 py-1.5 bg-white">
           <option value="Admin">Admin</option>
+          <option value="Manager">Manager</option>
+          <option value="Finance / LC Officer">Finance / LC Officer</option>
+          <option value="Customs Officer">Customs Officer</option>
+          <option value="Logistics / Container">Logistics / Container</option>
+          <option value="Procurement / BOM">Procurement / BOM</option>
           <option value="Operator">Operator</option>
+          <option value="Auditor">Auditor</option>
           <option value="Viewer">Viewer</option>
         </select>
         <input id="newUserPass" type="password" placeholder="Password (min 4 chars)" class="rounded-lg border border-slate-300 px-3 py-1.5" />
@@ -461,6 +475,49 @@
         <button type="button" onclick="closeModelBomModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700">Close ✕</button>
       </div>
       <div id="modelBomModalBody" class="p-5 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Edit Access & Password Modal (Departmental Permissions) -->
+  <div id="editAccessModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this)closeEditAccessModal()">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div>
+          <h3 id="editAccessModalTitle" class="text-base font-extrabold text-slate-900">Edit Access &amp; Password</h3>
+          <p class="text-[11px] text-slate-500">Assign specific module permissions and update password for this user.</p>
+        </div>
+        <button type="button" onclick="closeEditAccessModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900 leading-relaxed">
+          By default, non-admin staff can only access the modules checked below. Restricted actions like <strong>Delete Records</strong>, <strong>User Management</strong>, and <strong>Backup / Sync</strong> stay protected unless explicitly checked.
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <label class="space-y-1 font-semibold text-slate-700">
+            <span>Role / Department</span>
+            <select id="editAccessRole" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white">
+              <option value="Admin">Admin</option>
+              <option value="Manager">Manager</option>
+              <option value="Finance / LC Officer">Finance / LC Officer</option>
+              <option value="Customs Officer">Customs Officer</option>
+              <option value="Logistics / Container">Logistics / Container</option>
+              <option value="Procurement / BOM">Procurement / BOM</option>
+              <option value="Operator">Operator</option>
+              <option value="Auditor">Auditor</option>
+              <option value="Viewer">Viewer</option>
+            </select>
+          </label>
+          <label class="space-y-1 font-semibold text-slate-700">
+            <span>New Password (leave blank to keep current)</span>
+            <input id="editAccessPass" type="password" placeholder="Min 4 characters" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+        </div>
+        <div id="editAccessGroups" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <button type="button" onclick="closeEditAccessModal()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100">Cancel</button>
+        <button type="button" onclick="saveEditAccess()" class="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">Save Changes</button>
+      </div>
     </div>
   </div>
 
@@ -1387,27 +1444,171 @@
     }
 
     // User Management & Strict Login Lock
+    const PERMISSION_GROUPS = [
+      {
+        title: 'CORE',
+        items: [
+          { key: 'dashboard', label: 'Dashboard & LC Monitor' },
+          { key: 'notifications', label: 'Alerts & Reminders' }
+        ]
+      },
+      {
+        title: 'LC & BANKING',
+        items: [
+          { key: 'lcView', label: 'View LC Pool & Register' },
+          { key: 'lcEdit', label: 'Add / Edit LC & Margin' }
+        ]
+      },
+      {
+        title: 'BOM & PROCUREMENT',
+        items: [
+          { key: 'bomView', label: 'View Transformer & Master BOM' },
+          { key: 'bomEdit', label: 'Add / Edit BOM Items & Export' }
+        ]
+      },
+      {
+        title: 'CUSTOMS & TAX',
+        items: [
+          { key: 'customsView', label: 'View Customs Cost Calculator' },
+          { key: 'customsEdit', label: 'Edit Freight, Corridor & Taxes' }
+        ]
+      },
+      {
+        title: 'LOGISTICS & CONTAINERS',
+        items: [
+          { key: 'containersView', label: 'View Container & BOL Tracking' },
+          { key: 'containersEdit', label: 'Add / Edit Containers & Status' }
+        ]
+      },
+      {
+        title: 'SECURITY & DELETE (RESTRICTED)',
+        items: [
+          { key: 'docsManage', label: 'Document Vault (Attach / Download)' },
+          { key: 'deleteRecords', label: 'Delete Records' },
+          { key: 'approveRecords', label: 'Approve / Authorize Records' }
+        ]
+      },
+      {
+        title: 'SYSTEM & ADMIN',
+        items: [
+          { key: 'backupSync', label: 'Backup, Restore & Team Sync' },
+          { key: 'userManage', label: 'User Management & Access' }
+        ]
+      }
+    ];
+
+    function defaultPermissionsForRole(role) {
+      const isAdmin = role === 'Admin' || role === 'Manager';
+      return {
+        dashboard: true,
+        notifications: true,
+        lcView: isAdmin || role === 'Finance / LC Officer' || role === 'Auditor' || role === 'Viewer',
+        lcEdit: isAdmin || role === 'Finance / LC Officer',
+        bomView: isAdmin || role === 'Procurement / BOM' || role === 'Operator' || role === 'Auditor' || role === 'Viewer',
+        bomEdit: isAdmin || role === 'Procurement / BOM',
+        customsView: isAdmin || role === 'Customs Officer' || role === 'Finance / LC Officer' || role === 'Auditor' || role === 'Viewer',
+        customsEdit: isAdmin || role === 'Customs Officer',
+        containersView: isAdmin || role === 'Logistics / Container' || role === 'Operator' || role === 'Auditor' || role === 'Viewer',
+        containersEdit: isAdmin || role === 'Logistics / Container',
+        docsManage: isAdmin || role !== 'Viewer',
+        deleteRecords: role === 'Admin',
+        approveRecords: isAdmin,
+        backupSync: isAdmin,
+        userManage: role === 'Admin'
+      };
+    }
+
+    let editingAccessUserId = null;
+
     function addUserAccount() {
       const name = (document.getElementById('newUserName').value || '').trim();
       const role = document.getElementById('newUserRole').value;
       const password = (document.getElementById('newUserPass').value || '').trim();
       if (!name) return showBanner('Enter a user name.', 'err');
       if (password.length < 4) return showBanner('Password must be at least 4 characters.', 'err');
-      state.users.push({ id: 'u-' + Date.now(), name, role, password });
+      const newUser = { id: 'u-' + Date.now(), name, role, password, permissions: defaultPermissionsForRole(role) };
+      state.users.push(newUser);
       document.getElementById('newUserName').value = '';
       document.getElementById('newUserPass').value = '';
       saveState(true);
       renderUsers();
-      showBanner(`User "${name}" created with password protection.`, 'ok');
+      openEditAccessModal(newUser.id);
+      showBanner(`User "${name}" created. Configure module access below.`, 'ok');
+    }
+
+    function deleteUserAccount(uid) {
+      if (state.users.length <= 1) return showBanner('Cannot delete the last remaining user.', 'err');
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+      state.users = state.users.filter(x => x.id !== uid);
+      if (state.activeUserId === uid) state.activeUserId = state.users[0].id;
+      saveState(true);
+      renderUsers();
+      showBanner(`Deleted user "${u.name}".`, 'ok');
+    }
+
+    function openEditAccessModal(uid) {
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+      editingAccessUserId = uid;
+      if (!u.permissions) u.permissions = defaultPermissionsForRole(u.role);
+      document.getElementById('editAccessModalTitle').textContent = `Edit Access & Password — ${u.name}`;
+      document.getElementById('editAccessRole').value = u.role || 'Viewer';
+      document.getElementById('editAccessPass').value = '';
+      const box = document.getElementById('editAccessGroups');
+      box.innerHTML = PERMISSION_GROUPS.map(g => `
+        <div class="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50/40">
+          <div class="text-[10px] font-extrabold uppercase tracking-wide text-slate-600">${esc(g.title)}</div>
+          <div class="space-y-1.5">
+            ${g.items.map(it => `
+              <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-800">
+                <input type="checkbox" data-perm-key="${esc(it.key)}" ${u.permissions[it.key] ? 'checked' : ''} class="w-4 h-4 rounded border-slate-300 text-sky-700 focus:ring-sky-500" />
+                <span>${esc(it.label)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('editAccessModal').classList.remove('hidden');
+    }
+
+    function closeEditAccessModal() {
+      editingAccessUserId = null;
+      const modal = document.getElementById('editAccessModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function saveEditAccess() {
+      if (!editingAccessUserId) return;
+      const u = state.users.find(x => x.id === editingAccessUserId);
+      if (!u) return;
+      const newRole = document.getElementById('editAccessRole').value;
+      const newPass = (document.getElementById('editAccessPass').value || '').trim();
+      if (newPass && newPass.length < 4) {
+        return showBanner('New password must be at least 4 characters.', 'err');
+      }
+      u.role = newRole;
+      if (newPass) u.password = newPass;
+      const perms = {};
+      document.querySelectorAll('#editAccessGroups input[data-perm-key]').forEach(cb => {
+        perms[cb.getAttribute('data-perm-key')] = cb.checked;
+      });
+      u.permissions = perms;
+      saveState(true);
+      closeEditAccessModal();
+      renderUsers();
+      showBanner(`Updated access permissions for "${u.name}".`, 'ok');
     }
 
     function renderUsers() {
       const box = document.getElementById('usersList');
       if (!box) return;
       box.innerHTML = state.users.map(u => `
-        <span class="px-3 py-1 rounded-full text-xs font-semibold border ${u.id === state.activeUserId ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
-          ${esc(u.name)} (${esc(u.role)}) ${u.password ? '🔒' : '⚪'}
-        </span>
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${u.id === state.activeUserId ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
+          <span>${esc(u.name)} (${esc(u.role)}) ${u.password ? '🔒' : '⚪'}</span>
+          <button type="button" onclick="openEditAccessModal('${esc(u.id)}')" title="Edit Access & Password" class="text-sky-700 hover:text-sky-900 font-bold px-1">⚙️</button>
+          ${state.users.length > 1 ? `<button type="button" onclick="deleteUserAccount('${esc(u.id)}')" title="Delete User" class="text-rose-600 hover:text-rose-800 font-bold px-1">✕</button>` : ''}
+        </div>
       `).join('');
       const active = state.users.find(x => x.id === state.activeUserId) || state.users[0];
       const badge = document.getElementById('currentUserBadge');
