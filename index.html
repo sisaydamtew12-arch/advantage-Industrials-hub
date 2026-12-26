@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0c4a6e" />
+  <link rel="manifest" href="manifest.json" />
   <title>IMPORT CONTROL SYSTEM — Advantage Industrials PLC</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1576,6 +1578,9 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      }
       renderAll();
       const hasAnyPassword = state.users.some(u => u.password && u.password.length > 0);
       const isUnlocked = sessionStorage.getItem(SESSION_KEY) === '1';
