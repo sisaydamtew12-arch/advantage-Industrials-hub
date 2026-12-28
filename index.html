@@ -164,6 +164,73 @@
     <!-- LC Pool Summary Cards -->
     <section id="lcPoolCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></section>
 
+    <!-- LC Charges Breakdown (Opening LC, Settlement LC, Service Charge 4%, NBE 1.5%, Swift Charge $) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">LC Bank Charges &amp; Cost Breakdown (Opening vs Settlement)</h2>
+          <p class="text-[11px] text-slate-500">Opening uses LC Opening FX Rate (Service Charge 4% &amp; Swift $). Settlement uses its own Bank Settlement FX Rate (NBE Fee 1.5%).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label class="inline-flex items-center gap-1.5 font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-1.5">
+            <span>Settlement FX Rate</span>
+            <input id="lcSettlementFxInput" type="number" step="0.01" min="0.01" value="125" oninput="updateLcSettlementFxRate(this.value)" class="w-20 rounded border border-emerald-300 bg-white px-2 py-0.5 text-right tabular-nums font-bold" />
+          </label>
+          <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <span>Swift Charge ($)</span>
+            <input id="lcSwiftUsdInput" type="number" step="0.01" min="0" value="0" oninput="updateLcChargeField('swiftUsd', this.value)" class="w-20 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
+          </label>
+          <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <span>Service Charge %</span>
+            <input id="lcServicePctInput" type="number" step="0.1" min="0" value="4" oninput="updateLcChargeField('servicePct', this.value)" class="w-16 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
+          </label>
+          <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <span>NBE Fee %</span>
+            <input id="lcNbePctInput" type="number" step="0.1" min="0" value="1.5" oninput="updateLcChargeField('nbePct', this.value)" class="w-16 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
+          </label>
+        </div>
+      </div>
+      <div id="lcChargesBreakdownCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
+    </section>
+
+    <!-- NEW: Freight & Inland Cost Calculator Folder (Auto-feeds into Customs Calculator below) -->
+    <section class="bg-white rounded-2xl border border-indigo-200 shadow-sm p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">📁 Freight &amp; Inland Cost Calculator (Estimated / Actual)</h2>
+          <p class="text-[11px] text-slate-500">Sea Freight (USD) &amp; Inland (ETB) entered here automatically sync into the Customs Calculator below. Calculates Service Charge (4%), NBE (1.5%), and VAT (15% on Service Charge).</p>
+        </div>
+        <span class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">Auto-Synced to Customs</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>Sea Freight (USD)</span>
+          <input id="frSeaUsdInput" type="number" step="0.01" min="0" value="0" oninput="updateFreightFolderField('seaUsd', this.value)" class="w-full rounded-lg border border-sky-300 bg-sky-50/40 px-2.5 py-2 tabular-nums font-bold" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>Freight FX Rate</span>
+          <input id="frFxRateInput" type="number" step="0.01" min="0.01" value="160" oninput="updateFreightFolderField('fxRate', this.value)" class="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>Inland Freight (ETB)</span>
+          <input id="frInlandEtbInput" type="number" step="0.01" min="0" value="0" oninput="updateFreightFolderField('inlandEtb', this.value)" class="w-full rounded-lg border border-emerald-300 bg-emerald-50/40 px-2.5 py-2 tabular-nums font-bold" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>Service Charge %</span>
+          <input id="frServicePctInput" type="number" step="0.1" min="0" value="4" oninput="updateFreightFolderField('servicePct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>NBE Fee %</span>
+          <input id="frNbePctInput" type="number" step="0.1" min="0" value="1.5" oninput="updateFreightFolderField('nbePct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>VAT on Service %</span>
+          <input id="frVatPctInput" type="number" step="0.1" min="0" value="15" oninput="updateFreightFolderField('vatPct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
+        </label>
+      </div>
+      <div id="freightFolderBreakdownCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
+    </section>
+
     <!-- LC Bank Details, Multi-LC Register & Margin -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -321,7 +388,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">Bulk Shipment / Partial Customs Cost Calculator</h2>
-          <p class="text-[11px] text-slate-500">Sea Freight, Corridor (13.56% / 25.96%), Inland, Insurance, and FX Rate persist across refreshes. Inland is multiplied by Corridor % before proportional CIF allocation.</p>
+          <p class="text-[11px] text-slate-500">Uses its own <strong>Customs FX Rate</strong> (separate from the LC Rate above). Sea Freight, Corridor (13.56% / 25.96%), Inland, Insurance, and Customs FX Rate persist across refreshes.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 no-print">
           <button type="button" onclick="loadMasterSummaryIntoBulk()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Load Master BOM</button>
@@ -333,8 +400,14 @@
 
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
         <label class="space-y-1 font-semibold text-slate-700">
-          <span>FX Rate (ETB/USD)</span>
-          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateGlobalFxRate(this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
+          <div class="flex items-center justify-between gap-1">
+            <span>Customs FX Rate</span>
+            <span class="flex items-center gap-1.5">
+              <a href="https://customs.erca.gov.et/trade/" target="_blank" rel="noopener" title="Open ERCA Daily Rate" class="text-[10px] text-emerald-700 hover:underline font-bold">ERCA ↗</a>
+              <button type="button" onclick="syncCustomsFxFromLc()" title="Copy LC Rate" class="text-[10px] text-sky-700 hover:underline font-bold">Sync LC</button>
+            </span>
+          </div>
+          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateCustomsFxRate(this.value)" class="w-full rounded-lg border border-amber-400 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold text-slate-900" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Sea Freight (USD)</span>
@@ -668,6 +741,10 @@
     function defaultState() {
       return {
         fxRate: 125,
+        settlementFxRate: 125,
+        customsFxRate: 125,
+        lcCharges: { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 },
+        freightFolder: { seaUsd: 0, fxRate: 160, inlandEtb: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 },
         lcMeta: { bank: 'Commercial Bank of Ethiopia (CBE)', lcNumber: 'RI0110261ST', marginPct: 20, openDate: '2026-10-22', shipDate: '', expiryDate: '', settleDate: '' },
         bulkMeta: { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 },
         bulkCustomCols: [],
@@ -691,6 +768,10 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (!parsed.bomRows || parsed.bomRows.length === 0) parsed.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
+          if (parsed.settlementFxRate === undefined) parsed.settlementFxRate = parsed.fxRate ?? 125;
+          if (parsed.customsFxRate === undefined) parsed.customsFxRate = parsed.fxRate ?? 125;
+          if (!parsed.lcCharges) parsed.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+          if (!parsed.freightFolder) parsed.freightFolder = { seaUsd: parsed.bulkMeta?.seaFreightUsd || 0, fxRate: parsed.fxRate || 160, inlandEtb: parsed.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
           return { ...defaultState(), ...parsed };
         }
       } catch (e) {}
@@ -795,8 +876,180 @@
       state.fxRate = fx;
       saveState(false);
       renderLcPoolCards();
+      renderLcChargesBreakdown();
       renderLcRegister();
+    }
+
+    function updateLcSettlementFxRate(val) {
+      const fx = Math.max(0.01, Number(val) || 0);
+      state.settlementFxRate = fx;
+      saveState(false);
+      renderLcChargesBreakdown();
+    }
+
+    function updateCustomsFxRate(val) {
+      const fx = Math.max(0.01, Number(val) || 0);
+      state.customsFxRate = fx;
+      saveState(false);
       recalcBulk();
+    }
+
+    function syncCustomsFxFromLc() {
+      state.customsFxRate = Number(state.fxRate ?? 125);
+      const el = document.getElementById('bulkFxRate');
+      if (el) el.value = state.customsFxRate;
+      saveState(false);
+      recalcBulk();
+      showBanner(`Customs FX Rate synced to LC Rate (${state.customsFxRate} ETB/USD).`, 'ok');
+    }
+
+    function updateLcChargeField(key, val) {
+      if (!state.lcCharges) state.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      state.lcCharges[key] = Math.max(0, Number(val) || 0);
+      saveState(false);
+      renderLcChargesBreakdown();
+    }
+
+    function updateFreightFolderField(key, val) {
+      if (!state.freightFolder) state.freightFolder = { seaUsd: 0, fxRate: 160, inlandEtb: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      state.freightFolder[key] = Math.max(0, Number(val) || 0);
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      if (key === 'seaUsd') state.bulkMeta.seaFreightUsd = state.freightFolder.seaUsd;
+      if (key === 'inlandEtb') state.bulkMeta.inlandTotalEtb = state.freightFolder.inlandEtb;
+      saveState(false);
+      renderFreightFolder();
+      recalcBulk();
+    }
+
+    function renderFreightFolder() {
+      const box = document.getElementById('freightFolderBreakdownCards');
+      if (!box) return;
+      if (!state.freightFolder) state.freightFolder = { seaUsd: state.bulkMeta?.seaFreightUsd || 0, fxRate: 160, inlandEtb: state.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      const f = state.freightFolder;
+      const setInp = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+      setInp('frSeaUsdInput', f.seaUsd ?? 0);
+      setInp('frFxRateInput', f.fxRate ?? 160);
+      setInp('frInlandEtbInput', f.inlandEtb ?? 0);
+      setInp('frServicePctInput', f.servicePct ?? 4);
+      setInp('frNbePctInput', f.nbePct ?? 1.5);
+      setInp('frVatPctInput', f.vatPct ?? 15);
+
+      const seaUsd = Number(f.seaUsd) || 0;
+      const fx = Number(f.fxRate) || 160;
+      const seaEtb = seaUsd * fx;
+      const inlandEtb = Number(f.inlandEtb) || 0;
+      const servicePct = Number(f.servicePct ?? 4);
+      const nbePct = Number(f.nbePct ?? 1.5);
+      const vatPct = Number(f.vatPct ?? 15);
+
+      const serviceEtb = seaEtb * (servicePct / 100);
+      const nbeEtb = seaEtb * (nbePct / 100);
+      const vatOnServiceEtb = serviceEtb * (vatPct / 100);
+      const totalSeaWithCharges = seaEtb + serviceEtb + nbeEtb + vatOnServiceEtb;
+
+      const totalInlandWithCharges = inlandEtb;
+
+      box.innerHTML = `
+        <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-sky-800">Sea Freight (ETB)</div>
+          <div class="text-sm font-extrabold text-sky-900 tabular-nums mt-1">${fmt(seaEtb)} ETB</div>
+          <div class="text-[10px] text-sky-700 tabular-nums mt-0.5">$${fmt(seaUsd)} @ ${fx}</div>
+        </div>
+        <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-indigo-800">Service (${servicePct}%) + VAT (${vatPct}%)</div>
+          <div class="text-sm font-extrabold text-indigo-900 tabular-nums mt-1">${fmt(serviceEtb + vatOnServiceEtb)} ETB</div>
+          <div class="text-[10px] text-indigo-700 tabular-nums mt-0.5">Svc: ${fmt(serviceEtb)} · VAT: ${fmt(vatOnServiceEtb)}</div>
+        </div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-amber-800">NBE Fee (${nbePct}%)</div>
+          <div class="text-sm font-extrabold text-amber-900 tabular-nums mt-1">${fmt(nbeEtb)} ETB</div>
+          <div class="text-[10px] text-amber-700 mt-0.5">On Sea Freight ETB</div>
+        </div>
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-emerald-800">Inland Freight (ETB)</div>
+          <div class="text-sm font-extrabold text-emerald-900 tabular-nums mt-1">${fmt(totalInlandWithCharges)} ETB</div>
+          <div class="text-[10px] text-emerald-700 mt-0.5">No Svc / VAT / NBE (ETB)</div>
+        </div>
+        <div class="rounded-xl bg-slate-900 text-white p-3">
+          <div class="text-[10px] font-bold uppercase text-sky-200">Total Sea + Charges</div>
+          <div class="text-sm font-extrabold tabular-nums mt-1">${fmt(totalSeaWithCharges)} ETB</div>
+          <div class="text-[10px] text-emerald-300 mt-0.5">Combined: ${fmt(totalSeaWithCharges + totalInlandWithCharges)}</div>
+        </div>
+      `;
+    }
+
+    function renderLcChargesBreakdown() {
+      const box = document.getElementById('lcChargesBreakdownCards');
+      if (!box) return;
+      if (!state.lcCharges) state.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+
+      const setInp = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+      const openingFx = Number(state.fxRate ?? 125);
+      const settlementFx = Number(state.settlementFxRate ?? openingFx);
+
+      setInp('lcSettlementFxInput', settlementFx);
+      setInp('lcSwiftUsdInput', state.lcCharges.swiftUsd ?? 0);
+      setInp('lcServicePctInput', state.lcCharges.servicePct ?? 4);
+      setInp('lcNbePctInput', state.lcCharges.nbePct ?? 1.5);
+
+      const lc1Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
+      const lc2Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
+      const lc3Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
+      const totalUsd = lc1Usd + lc2Usd + lc3Usd;
+      const openingBaseEtb = totalUsd * openingFx;
+      const settlementBaseEtb = totalUsd * settlementFx;
+      // Pure FX Difference (Excludes VAT, Swift & Service Charge)
+      const fxOnlyDiffEtb = settlementBaseEtb - openingBaseEtb;
+
+      const swiftUsd = Number(state.lcCharges.swiftUsd) || 0;
+      const swiftOpenEtb = swiftUsd * openingFx;
+      const swiftSettleEtb = swiftUsd * settlementFx;
+      const servicePct = Number(state.lcCharges.servicePct ?? 4);
+      const nbePct = Number(state.lcCharges.nbePct ?? 1.5);
+      const vatPct = Number(state.lcCharges.vatPct ?? 15);
+
+      // Service Charge (4%) on Opening LC Amount (ETB) + VAT (15%) on Service Charge
+      const serviceChargeEtb = openingBaseEtb * (servicePct / 100);
+      const vatOnServiceEtb = serviceChargeEtb * (vatPct / 100);
+      // Opening LC Total (ETB) = Opening Base + Service Charge + VAT on Service + Swift Charge
+      const openingTotalEtb = openingBaseEtb + serviceChargeEtb + vatOnServiceEtb + swiftOpenEtb;
+
+      // NBE Fee (1.5%) on Bank Settlement Amount (ETB) + Swift Charge on Settlement
+      const nbeFeeEtb = settlementBaseEtb * (nbePct / 100);
+      const settlementTotalEtb = settlementBaseEtb + nbeFeeEtb + swiftSettleEtb;
+
+      box.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-slate-500">Opening Base LC (ETB)</div>
+          <div class="text-sm font-extrabold text-slate-900 tabular-nums mt-1">${fmt(openingBaseEtb)} ETB</div>
+          <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">$${fmt(totalUsd)} @ ${openingFx}</div>
+        </div>
+        <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-sky-800">Service (${servicePct}%) + VAT (${vatPct}%)</div>
+          <div class="text-sm font-extrabold text-sky-900 tabular-nums mt-1">${fmt(serviceChargeEtb + vatOnServiceEtb)} ETB</div>
+          <div class="text-[10px] text-sky-700 mt-0.5">Svc: ${fmt(serviceChargeEtb)} · VAT: ${fmt(vatOnServiceEtb)}</div>
+        </div>
+        <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-indigo-800">Swift Charge ($) — Both</div>
+          <div class="text-sm font-extrabold text-indigo-900 tabular-nums mt-1">${fmt(swiftOpenEtb)} / ${fmt(swiftSettleEtb)}</div>
+          <div class="text-[10px] text-indigo-700 tabular-nums mt-0.5">$${fmt(swiftUsd)} (Open / Settle)</div>
+        </div>
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-amber-800">FX Difference (Pure FX)</div>
+          <div class="text-sm font-extrabold ${fxOnlyDiffEtb > 0 ? 'text-rose-700' : 'text-emerald-700'} tabular-nums mt-1">${fxOnlyDiffEtb >= 0 ? '+' : ''}${fmt(fxOnlyDiffEtb)} ETB</div>
+          <div class="text-[10px] text-amber-800 mt-0.5">Settle - Open (No VAT/Swift/Svc)</div>
+        </div>
+        <div class="rounded-xl bg-slate-900 text-white p-3 space-y-1">
+          <div class="flex items-center justify-between text-[10px] text-sky-200 font-bold uppercase">
+            <span>Opening LC</span>
+            <span class="tabular-nums text-white">${fmt(openingTotalEtb)}</span>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-emerald-300 font-bold uppercase border-t border-white/15 pt-1">
+            <span>Settlement LC</span>
+            <span class="tabular-nums text-white">${fmt(settlementTotalEtb)}</span>
+          </div>
+        </div>
+      `;
     }
 
     function renderLcPoolCards() {
@@ -1116,6 +1369,8 @@
       state.bomRows[i][k] = ['totalQty', 'up', 'lc1', 'lc2', 'lc3'].includes(k) ? (Number(v) || 0) : v;
       saveState(false);
       renderBomTotals();
+      renderLcPoolCards();
+      renderLcChargesBreakdown();
     }
 
     function deleteBomRow(i) {
@@ -1215,7 +1470,7 @@
       URL.revokeObjectURL(url);
     }
 
-    // Bulk Customs Calculator (Persists FX, Sea Freight, Corridor, Inland, Insurance)
+    // Bulk Customs Calculator (Persists Customs FX, Sea Freight, Corridor, Inland, Insurance)
     function updateBulkMetaField(k, v) {
       if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
       state.bulkMeta[k] = (k === 'corridorPct') ? String(v) : (Number(v) || 0);
@@ -1295,7 +1550,7 @@
       const inlEl = document.getElementById('bulkInlandTotalEtb');
       const insEl = document.getElementById('bulkInsuranceTotalEtb');
 
-      const fx = Math.max(0.01, Number(state.fxRate ?? bulkFxEl?.value ?? 125));
+      const fx = Math.max(0.01, Number(state.customsFxRate ?? state.fxRate ?? bulkFxEl?.value ?? 125));
       if (bulkFxEl && document.activeElement !== bulkFxEl) bulkFxEl.value = fx;
       if (seaEl && document.activeElement !== seaEl) seaEl.value = state.bulkMeta.seaFreightUsd ?? 0;
       if (corEl && document.activeElement !== corEl) corEl.value = state.bulkMeta.corridorPct ?? '13.56';
@@ -1344,6 +1599,7 @@
       if (bar) {
         bar.innerHTML = `
           <span>Batch Partial FOB: <strong class="text-slate-900">$${fmt(totalFobUsd)}</strong></span>
+          <span>Customs FX: <strong class="text-amber-700">${fx} ETB/USD</strong></span>
           <span>Inland (${corridorPct}% of ${fmt(inlandBaseTotal)}): <strong class="text-sky-700">${fmt(inlandEffectiveTotal)} ETB</strong></span>
           <span>Total CIF: <strong class="text-sky-800">${fmt(sumCif)} ETB</strong></span>
           <span>Total Customs Taxes: <strong class="text-rose-700">${fmt(sumTax)} ETB</strong></span>
@@ -1620,7 +1876,11 @@
       const modal = document.getElementById('loginModal');
       const sel = document.getElementById('loginUserSelect');
       const err = document.getElementById('loginError');
-      sel.innerHTML = state.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
+      if (!Array.isArray(state.users) || state.users.length === 0) {
+        state.users = [{ id: 'u-admin', name: 'Admin', role: 'Admin', password: '' }];
+      }
+      state.users = state.users.map((u, idx) => ({ ...u, id: u.id || `u-${idx}-${(u.name || 'user').toLowerCase().replace(/\s+/g, '-')}` }));
+      sel.innerHTML = state.users.map((u, idx) => `<option value="${esc(u.id)}" data-idx="${idx}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
       document.getElementById('loginPasswordInput').value = '';
       err.classList.add('hidden');
       const cancelBtn = document.getElementById('loginCancelBtn');
@@ -1639,28 +1899,46 @@
     }
 
     function closeLoginModal() {
-      if (loginRequiredMode) return;
-      document.getElementById('loginModal').classList.add('hidden');
+      return;
     }
 
     function submitLogin() {
-      const uid = document.getElementById('loginUserSelect').value;
-      const pass = document.getElementById('loginPasswordInput').value;
-      const u = state.users.find(x => x.id === uid);
-      const err = document.getElementById('loginError');
-      if (!u) return;
-      if (u.password && u.password !== pass) {
-        err.textContent = 'Incorrect password. Access denied.';
-        err.classList.remove('hidden');
-        return;
+      try {
+        const sel = document.getElementById('loginUserSelect');
+        const uid = sel ? sel.value : '';
+        const selectedIdx = sel ? sel.selectedIndex : -1;
+        const pass = (document.getElementById('loginPasswordInput').value || '').trim();
+        const users = Array.isArray(state.users) ? state.users : [];
+        const u = users.find(x => String(x.id) === String(uid))
+          || (selectedIdx >= 0 && users[selectedIdx] ? users[selectedIdx] : null)
+          || users[0];
+        const err = document.getElementById('loginError');
+        if (!u) {
+          if (err) {
+            err.textContent = 'User not found. Please select a valid user.';
+            err.classList.remove('hidden');
+          }
+          return;
+        }
+        const savedPass = (u.password || '').trim();
+        if (savedPass && savedPass !== pass) {
+          if (err) {
+            err.textContent = 'Incorrect password. Access denied.';
+            err.classList.remove('hidden');
+          }
+          return;
+        }
+        state.activeUserId = u.id;
+        try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
+        loginRequiredMode = false;
+        saveState(false);
+        const modal = document.getElementById('loginModal');
+        if (modal) modal.classList.add('hidden');
+        renderUsers();
+        showBanner(`Signed in as ${u.name}.`, 'ok');
+      } catch (e) {
+        console.error('Login error:', e);
       }
-      state.activeUserId = u.id;
-      sessionStorage.setItem(SESSION_KEY, '1');
-      loginRequiredMode = false;
-      saveState(false);
-      document.getElementById('loginModal').classList.add('hidden');
-      renderUsers();
-      showBanner(`Signed in as ${u.name}.`, 'ok');
     }
 
     function openModelBomModal(modelCode) {
@@ -1768,6 +2046,8 @@
     function renderAll() {
       if (typeof renderReminders === 'function') renderReminders();
       if (typeof renderLcPoolCards === 'function') renderLcPoolCards();
+      if (typeof renderLcChargesBreakdown === 'function') renderLcChargesBreakdown();
+      if (typeof renderFreightFolder === 'function') renderFreightFolder();
       if (typeof renderTransformerModels === 'function') renderTransformerModels();
       if (typeof syncPrimaryLcInputs === 'function') syncPrimaryLcInputs();
       if (typeof renderLcRegister === 'function') renderLcRegister();
