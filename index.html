@@ -17,7 +17,7 @@
   <!-- Firebase Cloud Sync (Real-time across all users & devices) -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     window.__cloudSync = { ready: false, user: null, docRef: null, save: null };
@@ -73,11 +73,6 @@
           if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('error');
         });
       } catch (err) {
-        if (err && err.code === 'auth/configuration-not-found') {
-          console.warn('Firebase Auth not enabled yet. Enable Anonymous Sign-in in Firebase Console -> Authentication.');
-        } else {
-          console.error('Cloud init error:', err);
-        }
         if (typeof window.onCloudStatusChange === 'function') window.onCloudStatusChange('error');
       }
     }
@@ -143,9 +138,9 @@
       <div class="flex items-center gap-2 flex-wrap">
         <span id="cloudSyncBadge" class="text-[11px] font-semibold bg-slate-500/30 border border-white/25 px-2.5 py-1 rounded-full">Local Saved</span>
         <span id="currentUserBadge" class="text-[11px] font-bold bg-white/15 border border-white/25 px-2.5 py-1 rounded-full">Admin</span>
+        <span id="inactivityCountdownBadge" class="text-[11px] font-bold bg-amber-500/20 border border-amber-300/40 text-amber-100 px-2.5 py-1 rounded-full tabular-nums">05:00</span>
         <button type="button" onclick="broadcastUpdateNow()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm">🔄 Update</button>
-        <button type="button" onclick="enableBrowserAlerts()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">🔔 Alerts</button>
-        <button type="button" onclick="openLoginModal(false)" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Switch / Lock</button>
+        <button type="button" onclick="openLoginModal(true)" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Switch / Lock</button>
         <button type="button" onclick="window.print()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Print</button>
       </div>
     </div>
@@ -158,47 +153,70 @@
       <button type="button" onclick="hideBanner()" class="underline opacity-80 hover:opacity-100">Dismiss</button>
     </div>
 
-    <!-- LC Expiry & Last Shipment Dashboard Monitor (Traffic Light) -->
+    <!-- 1. LC Expiry & Last Shipment Dashboard Monitor (Traffic Light) -->
     <section id="reminderBanner" class="rounded-2xl border border-slate-200 bg-white shadow-sm p-4 space-y-3 no-print"></section>
 
-    <!-- LC Pool Summary Cards -->
+    <!-- 2. LC Pool Summary Cards -->
     <section id="lcPoolCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></section>
 
-    <!-- LC Charges Breakdown (Opening LC, Settlement LC, Service Charge 4%, NBE 1.5%, Swift Charge $) -->
+    <!-- 3. LC Bank Charges & Cost Breakdown (Opening vs Settlement) -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">LC Bank Charges &amp; Cost Breakdown (Opening vs Settlement)</h2>
-          <p class="text-[11px] text-slate-500">Opening uses LC Opening FX Rate (Service Charge 4% &amp; Swift $). Settlement uses its own Bank Settlement FX Rate (NBE Fee 1.5%).</p>
+          <p class="text-[11px] text-slate-500">Per-Bank &amp; Per-LC Opening vs Settlement breakdown. Pure FX Diff excludes VAT, Swift &amp; Service Charge.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="inline-flex items-center gap-1.5 font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-1.5">
             <span>Settlement FX Rate</span>
-            <input id="lcSettlementFxInput" type="number" step="0.01" min="0.01" value="125" oninput="updateLcSettlementFxRate(this.value)" class="w-20 rounded border border-emerald-300 bg-white px-2 py-0.5 text-right tabular-nums font-bold" />
+            <input id="lcSettlementFxInput" type="number" step="0.001" min="0.01" value="166" oninput="updateLcSettlementFxRate(this.value)" class="w-20 rounded border border-emerald-300 bg-white px-2 py-0.5 text-right tabular-nums font-bold" />
           </label>
           <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-            <span>Swift Charge ($)</span>
-            <input id="lcSwiftUsdInput" type="number" step="0.01" min="0" value="0" oninput="updateLcChargeField('swiftUsd', this.value)" class="w-20 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
+            <span>Swift ($)</span>
+            <input id="lcSwiftUsdInput" type="number" step="0.01" min="0" value="1500" oninput="updateLcChargeField('swiftUsd', this.value)" class="w-20 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
           </label>
           <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-            <span>Service Charge %</span>
+            <span>Service %</span>
             <input id="lcServicePctInput" type="number" step="0.1" min="0" value="4" oninput="updateLcChargeField('servicePct', this.value)" class="w-16 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
           </label>
           <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-            <span>NBE Fee %</span>
+            <span>NBE %</span>
             <input id="lcNbePctInput" type="number" step="0.1" min="0" value="1.5" oninput="updateLcChargeField('nbePct', this.value)" class="w-16 rounded border border-slate-300 bg-white px-2 py-0.5 text-right tabular-nums" />
           </label>
         </div>
       </div>
       <div id="lcChargesBreakdownCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
+      <!-- Per-Bank Settlement vs Opening Breakdown Table -->
+      <div class="overflow-x-auto border border-slate-200 rounded-xl mt-2">
+        <table class="w-full text-xs text-left whitespace-nowrap">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+            <tr>
+              <th class="py-2 px-2.5">Bank / LC #</th>
+              <th class="py-2 px-2.5">PI #</th>
+              <th class="py-2 px-2.5 text-right">Amount ($)</th>
+              <th class="py-2 px-2.5 text-right text-amber-700">Margin (%) / Paid (ETB)</th>
+              <th class="py-2 px-2.5 text-right">Open FX</th>
+              <th class="py-2 px-2.5 text-right">Open Base</th>
+              <th class="py-2 px-2.5 text-right">Svc + VAT</th>
+              <th class="py-2 px-2.5 text-right text-sky-700">Open Total</th>
+              <th class="py-2 px-2.5 text-right">Settle FX</th>
+              <th class="py-2 px-2.5 text-right">Rem. Bal (90%)</th>
+              <th class="py-2 px-2.5 text-right">NBE Fee</th>
+              <th class="py-2 px-2.5 text-right text-emerald-700">Settle Due</th>
+              <th class="py-2 px-2.5 text-right text-amber-700">Bal (90%+FX)</th>
+            </tr>
+          </thead>
+          <tbody id="lcPerBankBreakdownBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
     </section>
 
-    <!-- NEW: Freight & Inland Cost Calculator Folder (Auto-feeds into Customs Calculator below) -->
+    <!-- 4. Freight & Inland Cost Calculator Folder -->
     <section class="bg-white rounded-2xl border border-indigo-200 shadow-sm p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">📁 Freight &amp; Inland Cost Calculator (Estimated / Actual)</h2>
-          <p class="text-[11px] text-slate-500">Sea Freight (USD) &amp; Inland (ETB) entered here automatically sync into the Customs Calculator below. Calculates Service Charge (4%), NBE (1.5%), and VAT (15% on Service Charge).</p>
+          <p class="text-[11px] text-slate-500">Sea Freight (USD) includes Service Charge (4%), NBE (1.5%), and VAT (15% on Service). Inland Freight (ETB) has no Svc/VAT/NBE.</p>
         </div>
         <span class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">Auto-Synced to Customs</span>
       </div>
@@ -209,7 +227,7 @@
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Freight FX Rate</span>
-          <input id="frFxRateInput" type="number" step="0.01" min="0.01" value="160" oninput="updateFreightFolderField('fxRate', this.value)" class="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold" />
+          <input id="frFxRateInput" type="number" step="0.01" min="0.01" value="166" oninput="updateFreightFolderField('fxRate', this.value)" class="w-full rounded-lg border border-amber-300 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Inland Freight (ETB)</span>
@@ -231,12 +249,12 @@
       <div id="freightFolderBreakdownCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
     </section>
 
-    <!-- LC Bank Details, Multi-LC Register & Margin -->
+    <!-- 5. LC Bank Details, Multi-LC Register & Margin (Separate PI # & LC #, Per-LC FX & Charges) -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">LC Bank Details, Multi-LC Register &amp; Margin</h2>
-          <p class="text-[11px] text-slate-500">Track separate banks, LC numbers, margins, opening/shipment/expiry/settlement dates for 1st LC, 2nd LC, and 3rd LC+.</p>
+          <p class="text-[11px] text-slate-500">Track separate banks, PI #, LC #, margins, Opening/Settlement FX rates, Service %, Swift ($), VAT %, NBE % and dates.</p>
         </div>
         <div id="marginSummaryBadge" class="px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold tabular-nums">Margin Deposit: $0.00</div>
       </div>
@@ -256,12 +274,40 @@
           <input id="lcBankInput" type="text" oninput="updateLcMetaField('bank', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" placeholder="e.g. Awash Bank(AIB)" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
-          <span>Primary LC / PI Number</span>
-          <input id="lcNumberInput" type="text" oninput="updateLcMetaField('lcNumber', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono" />
+          <span>PI Number</span>
+          <input id="lcPiNumberInput" type="text" oninput="updateLcMetaField('piNumber', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono" placeholder="e.g. PI-2026-001" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>LC Number</span>
+          <input id="lcNumberInput" type="text" oninput="updateLcMetaField('lcNumber', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 font-mono" placeholder="e.g. RI0110261ST" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>LC Margin %</span>
           <input id="lcMarginPctInput" type="number" step="0.1" min="0" max="100" oninput="updateLcMetaField('marginPct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" />
+        </label>
+        <label class="space-y-1 font-semibold text-sky-800">
+          <span>Opening FX Rate (ETB/USD)</span>
+          <input id="lcFxRateFormInput" type="number" step="0.001" min="0" oninput="updateLcMetaField('fxRate', this.value)" class="w-full rounded-lg border border-sky-300 bg-sky-50/40 px-2.5 py-2 tabular-nums font-bold" placeholder="165.199" />
+        </label>
+        <label class="space-y-1 font-semibold text-emerald-800">
+          <span>Settlement FX Rate</span>
+          <input id="lcSettleFxFormInput" type="number" step="0.001" min="0" oninput="updateLcMetaField('settleFxRate', this.value)" class="w-full rounded-lg border border-emerald-300 bg-emerald-50/40 px-2.5 py-2 tabular-nums font-bold" placeholder="166" />
+        </label>
+        <label class="space-y-1 font-semibold text-indigo-800">
+          <span>Service Charge %</span>
+          <input id="lcServicePctFormInput" type="number" step="0.1" min="0" oninput="updateLcMetaField('servicePct', this.value)" class="w-full rounded-lg border border-indigo-200 px-2.5 py-2 tabular-nums" placeholder="4" />
+        </label>
+        <label class="space-y-1 font-semibold text-amber-800">
+          <span>Swift Charge ($)</span>
+          <input id="lcSwiftUsdFormInput" type="number" step="0.01" min="0" oninput="updateLcMetaField('swiftUsd', this.value)" class="w-full rounded-lg border border-amber-200 px-2.5 py-2 tabular-nums" placeholder="1500" />
+        </label>
+        <label class="space-y-1 font-semibold text-emerald-800">
+          <span>VAT % (on Service)</span>
+          <input id="lcVatPctFormInput" type="number" step="0.1" min="0" oninput="updateLcMetaField('vatPct', this.value)" class="w-full rounded-lg border border-emerald-200 px-2.5 py-2 tabular-nums" placeholder="15" />
+        </label>
+        <label class="space-y-1 font-semibold text-slate-700">
+          <span>NBE Fee % (Settle)</span>
+          <input id="lcNbePctFormInput" type="number" step="0.1" min="0" oninput="updateLcMetaField('nbePct', this.value)" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 tabular-nums" placeholder="1.5" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>LC Opening Date</span>
@@ -287,19 +333,30 @@
 
       <!-- Multi-LC Register Table -->
       <div class="overflow-x-auto border border-slate-200 rounded-xl">
-        <table class="w-full text-xs text-left">
+        <table class="w-full text-xs text-left whitespace-nowrap">
           <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
             <tr>
-              <th class="py-2 px-2.5">LC Tranche</th>
-              <th class="py-2 px-2.5">Bank</th>
-              <th class="py-2 px-2.5">LC / PI #</th>
-              <th class="py-2 px-2.5 text-right">Amount ($)</th>
-              <th class="py-2 px-2.5 text-right">Margin %</th>
-              <th class="py-2 px-2.5">Opening Date</th>
-              <th class="py-2 px-2.5">Last Shipment</th>
-              <th class="py-2 px-2.5">Expiry Date</th>
-              <th class="py-2 px-2.5">Reminder</th>
-              <th class="py-2 px-2.5 text-center no-print">Del</th>
+              <th class="py-2 px-2">LC Tranche</th>
+              <th class="py-2 px-2">Bank</th>
+              <th class="py-2 px-2">PI #</th>
+              <th class="py-2 px-2">LC #</th>
+              <th class="py-2 px-2 text-right">Amount ($)</th>
+              <th class="py-2 px-2 text-right">Margin %</th>
+              <th class="py-2 px-2 text-right text-amber-700">Margin Amt ($)</th>
+              <th class="py-2 px-2 text-right text-amber-700">Margin (ETB)</th>
+              <th class="py-2 px-2 text-right text-sky-700">Open FX</th>
+              <th class="py-2 px-2 text-right text-emerald-700">Settle FX</th>
+              <th class="py-2 px-2 text-center">Svc %</th>
+              <th class="py-2 px-2 text-right">Swift ($)</th>
+              <th class="py-2 px-2 text-center">VAT %</th>
+              <th class="py-2 px-2 text-center">NBE %</th>
+              <th class="py-2 px-2 text-right text-sky-700">Open Total (ETB)</th>
+              <th class="py-2 px-2 text-right text-emerald-700">Settle Due (ETB)</th>
+              <th class="py-2 px-2">Opening Date</th>
+              <th class="py-2 px-2">Last Shipment</th>
+              <th class="py-2 px-2">Expiry Date</th>
+              <th class="py-2 px-2">Reminder</th>
+              <th class="py-2 px-2 text-center no-print">Del</th>
             </tr>
           </thead>
           <tbody id="lcRegisterBody" class="divide-y divide-slate-100"></tbody>
@@ -307,7 +364,7 @@
       </div>
     </section>
 
-    <!-- Document Load, Backup & Restore + Team Sync -->
+    <!-- 6. Document Vault, Backup & Team Sync -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 no-print">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -337,7 +394,7 @@
       <div id="attachedDocsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
     </section>
 
-    <!-- 2. Transformer Model BOM Summary & Master Summary BOM -->
+    <!-- 7. Transformer Model BOM Summary & Master Summary BOM -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div>
         <h2 class="text-sm font-extrabold text-slate-900">Transformer Model BOM Summary</h2>
@@ -361,29 +418,13 @@
 
       <div class="overflow-x-auto border border-slate-200 rounded-xl">
         <table class="w-full text-xs text-left">
-          <thead id="bomTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
-            <tr>
-              <th class="py-2 px-2">#</th>
-              <th class="py-2 px-2">Item Description</th>
-              <th class="py-2 px-2">HS Code</th>
-              <th class="py-2 px-2">Unit</th>
-              <th class="py-2 px-2 text-right">Total Qty</th>
-              <th class="py-2 px-2 text-right">U/P ($)</th>
-              <th class="py-2 px-2 text-right">1st LC</th>
-              <th class="py-2 px-2 text-right">2nd LC</th>
-              <th class="py-2 px-2 text-right">3rd LC+</th>
-              <th class="py-2 px-2 text-right">Balance Qty</th>
-              <th class="py-2 px-2 text-right">Balance ($)</th>
-              <th class="py-2 px-2 text-right">Total FOB ($)</th>
-              <th class="py-2 px-2 text-center no-print">Del</th>
-            </tr>
-          </thead>
+          <thead id="bomTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200"></thead>
           <tbody id="bomTableBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- 3. Bulk Shipment / Partial Customs Cost Calculator -->
+    <!-- 8. Bulk Shipment / Partial Customs Cost Calculator -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -407,7 +448,7 @@
               <button type="button" onclick="syncCustomsFxFromLc()" title="Copy LC Rate" class="text-[10px] text-sky-700 hover:underline font-bold">Sync LC</button>
             </span>
           </div>
-          <input id="bulkFxRate" type="number" step="0.01" value="125" oninput="updateCustomsFxRate(this.value)" class="w-full rounded-lg border border-amber-400 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold text-slate-900" />
+          <input id="bulkFxRate" type="number" step="0.01" value="164" oninput="updateCustomsFxRate(this.value)" class="w-full rounded-lg border border-amber-400 bg-amber-50/40 px-2.5 py-2 tabular-nums font-bold text-slate-900" />
         </label>
         <label class="space-y-1 font-semibold text-slate-700">
           <span>Sea Freight (USD)</span>
@@ -435,43 +476,17 @@
       </div>
 
       <div id="bulkTotalsBar" class="flex flex-wrap items-center gap-4 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 tabular-nums"></div>
-
-      <!-- Tax Summary Cards (Duty, Surtax, Social Welfare, VAT, WHT Exempt, Grand Total) -->
       <div id="bulkTaxCards" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
 
-      <!-- Bulk Customs Calculator Table -->
       <div class="overflow-x-auto border border-slate-200 rounded-xl">
         <table class="w-full text-xs text-left">
-          <thead id="bulkTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
-            <tr>
-              <th class="py-2 px-2">Item</th>
-              <th class="py-2 px-2">HS</th>
-              <th class="py-2 px-2">Partial LC #</th>
-              <th class="py-2 px-2 text-right">U/P ($)</th>
-              <th class="py-2 px-2 text-right">1st</th>
-              <th class="py-2 px-2 text-right">2nd</th>
-              <th class="py-2 px-2 text-right">3rd</th>
-              <th class="py-2 px-2 text-right">FOB ($)</th>
-              <th class="py-2 px-2 text-right">Sea (ETB)</th>
-              <th class="py-2 px-2 text-right">Inland</th>
-              <th class="py-2 px-2 text-right">Ins.</th>
-              <th class="py-2 px-2 text-right">CIF (ETB)</th>
-              <th class="py-2 px-2 text-right">Duty%</th>
-              <th class="py-2 px-2 text-right">Sur%</th>
-              <th class="py-2 px-2 text-right">Soc%</th>
-              <th class="py-2 px-2 text-right">VAT%</th>
-              <th class="py-2 px-2 text-right">WHT (Exempt)</th>
-              <th class="py-2 px-2">BOL / BOE</th>
-              <th class="py-2 px-2 text-right">Total Tax</th>
-              <th class="py-2 px-2 text-center no-print">Del</th>
-            </tr>
-          </thead>
+          <thead id="bulkTableHead" class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200"></thead>
           <tbody id="bulkTableBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- 4. Container & BOL Tracking -->
+    <!-- 9. Container & BOL Tracking -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -509,12 +524,12 @@
       </div>
     </section>
 
-    <!-- User Management & Password Protection -->
+    <!-- 10. User Management & Password Protection -->
     <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3 no-print">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">User Management (Strict Password Access)</h2>
-          <p class="text-[11px] text-slate-500">Every new user must have a password (minimum 4 characters). When locked, no one can cancel past the login screen.</p>
+          <p class="text-[11px] text-slate-500">Every new user must have a password (min 4 chars). Locks after 3 wrong attempts (Admin can reactivate). Auto-logout after 5 minutes of inactivity.</p>
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -551,7 +566,7 @@
     </div>
   </div>
 
-  <!-- Edit Access & Password Modal (Departmental Permissions) -->
+  <!-- Edit Access & Password Modal -->
   <div id="editAccessModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this)closeEditAccessModal()">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -562,9 +577,6 @@
         <button type="button" onclick="closeEditAccessModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2">✕</button>
       </div>
       <div class="p-5 overflow-y-auto space-y-4">
-        <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900 leading-relaxed">
-          By default, non-admin staff can only access the modules checked below. Restricted actions like <strong>Delete Records</strong>, <strong>User Management</strong>, and <strong>Backup / Sync</strong> stay protected unless explicitly checked.
-        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <label class="space-y-1 font-semibold text-slate-700">
             <span>Role / Department</span>
@@ -597,6 +609,11 @@
   <script>
     const STORAGE_KEY = 'adv_hub_state_v28';
     const SESSION_KEY = 'adv_hub_unlocked_v28';
+    const INACTIVITY_LIMIT_MS = 5 * 60 * 1000;
+    const MAX_FAILED_ATTEMPTS = 3;
+    let inactivityTimer = null;
+    let countdownInterval = null;
+    let secondsRemaining = INACTIVITY_LIMIT_MS / 1000;
 
     let syncChannel = null;
     try {
@@ -680,8 +697,6 @@
       Evergreen: 'https://ct.shipmentlink.com/servlet/TDB1_CargoTracking.do'
     };
 
-    let loginRequiredMode = false;
-
     function fmt(n) {
       return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
@@ -740,25 +755,26 @@
 
     function defaultState() {
       return {
-        fxRate: 125,
-        settlementFxRate: 125,
-        customsFxRate: 125,
-        lcCharges: { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 },
-        freightFolder: { seaUsd: 0, fxRate: 160, inlandEtb: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 },
-        lcMeta: { bank: 'Commercial Bank of Ethiopia (CBE)', lcNumber: 'RI0110261ST', marginPct: 20, openDate: '2026-10-22', shipDate: '', expiryDate: '', settleDate: '' },
-        bulkMeta: { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 },
+        fxRate: 165.199,
+        settlementFxRate: 166,
+        customsFxRate: 164,
+        lcCharges: { swiftUsd: 1500, servicePct: 4, nbePct: 1.5, vatPct: 15 },
+        freightFolder: { seaUsd: 165642, fxRate: 166, inlandEtb: 6670651.39, servicePct: 4, nbePct: 1.5, vatPct: 15 },
+        lcMeta: { bank: 'Awash Bank(AIB)', piNumber: '', lcNumber: 'RI0110261ST', marginPct: 10, openDate: '2026-12-09', shipDate: '2027-02-15', expiryDate: '2027-03-08', settleDate: '2027-03-12' },
+        bulkMeta: { seaFreightUsd: 165642, corridorPct: '25.96', inlandTotalEtb: 6670651.39, insuranceTotalEtb: 347408.23 },
         bulkCustomCols: [],
         lcRegister: [
-          { tranche: '1st LC', bank: 'Emirates NBD / Local Bank', lcNumber: 'RI0110261ST', amountUsd: 3762811.55, marginPct: 20, openDate: '2026-10-22', shipDate: '', expiryDate: '' },
-          { tranche: '2nd LC', bank: 'Emirates NBD / Local Bank', lcNumber: 'RI0212262ND', amountUsd: 390000.00, marginPct: 20, openDate: '2026-12-02', shipDate: '', expiryDate: '' }
+          { tranche: '1st LC+', bank: 'Awash Bank(AIB)', piNumber: '', lcNumber: 'RI0110261ST', amountUsd: 3762811.55, marginPct: 10, fxRate: 165.199, settleFxRate: 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '2026-12-09', shipDate: '2027-02-15', expiryDate: '2027-03-08' },
+          { tranche: '2nd LC+', bank: 'Siinqee Bank(SIB)', piNumber: '', lcNumber: 'RI0212262ND', amountUsd: 390000.00, marginPct: 100, fxRate: 165.199, settleFxRate: 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '2026-12-26', shipDate: '2027-03-03', expiryDate: '2027-03-24' },
+          { tranche: '3rd LC+', bank: 'Awash Bank(AIB)', piNumber: '', lcNumber: 'RI0313263RD', amountUsd: 739941.69, marginPct: 0, fxRate: 165.199, settleFxRate: 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '', shipDate: '', expiryDate: '' }
         ],
         containers: [],
         attachedDocs: [],
         bomRows: [],
         bomCustomCols: [],
         bulkRows: [],
-        users: [{ id: 'u-admin', name: 'Admin', role: 'Admin', password: '' }],
-        activeUserId: 'u-admin'
+        users: [{ id: 'u1', name: 'Admin', role: 'Admin', password: '' }],
+        activeUserId: 'u1'
       };
     }
 
@@ -768,10 +784,10 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (!parsed.bomRows || parsed.bomRows.length === 0) parsed.bomRows = MASTER_BOM_SEED.map(x => ({ ...x }));
-          if (parsed.settlementFxRate === undefined) parsed.settlementFxRate = parsed.fxRate ?? 125;
-          if (parsed.customsFxRate === undefined) parsed.customsFxRate = parsed.fxRate ?? 125;
-          if (!parsed.lcCharges) parsed.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
-          if (!parsed.freightFolder) parsed.freightFolder = { seaUsd: parsed.bulkMeta?.seaFreightUsd || 0, fxRate: parsed.fxRate || 160, inlandEtb: parsed.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+          if (parsed.settlementFxRate === undefined) parsed.settlementFxRate = parsed.fxRate ?? 166;
+          if (parsed.customsFxRate === undefined) parsed.customsFxRate = parsed.fxRate ?? 164;
+          if (!parsed.lcCharges) parsed.lcCharges = { swiftUsd: 1500, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+          if (!parsed.freightFolder) parsed.freightFolder = { seaUsd: parsed.bulkMeta?.seaFreightUsd || 0, fxRate: parsed.fxRate || 166, inlandEtb: parsed.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
           return { ...defaultState(), ...parsed };
         }
       } catch (e) {}
@@ -792,9 +808,7 @@
         if (broadcast && window.__cloudSync && typeof window.__cloudSync.save === 'function') {
           window.__cloudSync.save(state);
         }
-      } catch (e) {
-        showBanner('Save warning: browser storage may be full. Download a JSON backup.', 'err');
-      }
+      } catch (e) {}
     }
 
     window.onCloudStatusChange = (status) => {
@@ -821,6 +835,32 @@
         showBanner(`Live update received from ${updatedBy || 'another user'}.`, 'ok');
       } catch (e) {}
     };
+
+    // ---- Auto-Logout (10 Minutes Inactivity) ----
+    function resetInactivityTimer() {
+      const modal = document.getElementById('loginModal');
+      if (modal && !modal.classList.contains('hidden')) return;
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      secondsRemaining = INACTIVITY_LIMIT_MS / 1000;
+      inactivityTimer = setTimeout(() => {
+        try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+        openLoginModal(true);
+        showBanner('Automatically logged out after 5 minutes of inactivity.', 'err');
+      }, INACTIVITY_LIMIT_MS);
+    }
+
+    function startCountdownDisplay() {
+      if (countdownInterval) clearInterval(countdownInterval);
+      countdownInterval = setInterval(() => {
+        const modal = document.getElementById('loginModal');
+        if (modal && !modal.classList.contains('hidden')) return;
+        if (secondsRemaining > 0) secondsRemaining--;
+        const mins = String(Math.floor(secondsRemaining / 60)).padStart(2, '0');
+        const secs = String(secondsRemaining % 60).padStart(2, '0');
+        const el = document.getElementById('inactivityCountdownBadge');
+        if (el) el.textContent = `${mins}:${secs}`;
+      }, 1000);
+    }
 
     function renderReminders() {
       const box = document.getElementById('reminderBanner');
@@ -872,8 +912,7 @@
     }
 
     function updateGlobalFxRate(val) {
-      const fx = Math.max(0.01, Number(val) || 0);
-      state.fxRate = fx;
+      state.fxRate = Math.max(0.01, Number(val) || 0);
       saveState(false);
       renderLcPoolCards();
       renderLcChargesBreakdown();
@@ -881,39 +920,36 @@
     }
 
     function updateLcSettlementFxRate(val) {
-      const fx = Math.max(0.01, Number(val) || 0);
-      state.settlementFxRate = fx;
+      state.settlementFxRate = Math.max(0.01, Number(val) || 0);
       saveState(false);
       renderLcChargesBreakdown();
     }
 
     function updateCustomsFxRate(val) {
-      const fx = Math.max(0.01, Number(val) || 0);
-      state.customsFxRate = fx;
+      state.customsFxRate = Math.max(0.01, Number(val) || 0);
       saveState(false);
       recalcBulk();
     }
 
     function syncCustomsFxFromLc() {
-      state.customsFxRate = Number(state.fxRate ?? 125);
+      state.customsFxRate = Number(state.fxRate ?? 165.199);
       const el = document.getElementById('bulkFxRate');
       if (el) el.value = state.customsFxRate;
       saveState(false);
       recalcBulk();
-      showBanner(`Customs FX Rate synced to LC Rate (${state.customsFxRate} ETB/USD).`, 'ok');
     }
 
     function updateLcChargeField(key, val) {
-      if (!state.lcCharges) state.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      if (!state.lcCharges) state.lcCharges = { swiftUsd: 1500, servicePct: 4, nbePct: 1.5, vatPct: 15 };
       state.lcCharges[key] = Math.max(0, Number(val) || 0);
       saveState(false);
       renderLcChargesBreakdown();
     }
 
     function updateFreightFolderField(key, val) {
-      if (!state.freightFolder) state.freightFolder = { seaUsd: 0, fxRate: 160, inlandEtb: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      if (!state.freightFolder) state.freightFolder = { seaUsd: 0, fxRate: 166, inlandEtb: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
       state.freightFolder[key] = Math.max(0, Number(val) || 0);
-      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '25.96', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
       if (key === 'seaUsd') state.bulkMeta.seaFreightUsd = state.freightFolder.seaUsd;
       if (key === 'inlandEtb') state.bulkMeta.inlandTotalEtb = state.freightFolder.inlandEtb;
       saveState(false);
@@ -924,18 +960,18 @@
     function renderFreightFolder() {
       const box = document.getElementById('freightFolderBreakdownCards');
       if (!box) return;
-      if (!state.freightFolder) state.freightFolder = { seaUsd: state.bulkMeta?.seaFreightUsd || 0, fxRate: 160, inlandEtb: state.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      if (!state.freightFolder) state.freightFolder = { seaUsd: state.bulkMeta?.seaFreightUsd || 0, fxRate: 166, inlandEtb: state.bulkMeta?.inlandTotalEtb || 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
       const f = state.freightFolder;
       const setInp = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
       setInp('frSeaUsdInput', f.seaUsd ?? 0);
-      setInp('frFxRateInput', f.fxRate ?? 160);
+      setInp('frFxRateInput', f.fxRate ?? 166);
       setInp('frInlandEtbInput', f.inlandEtb ?? 0);
       setInp('frServicePctInput', f.servicePct ?? 4);
       setInp('frNbePctInput', f.nbePct ?? 1.5);
       setInp('frVatPctInput', f.vatPct ?? 15);
 
       const seaUsd = Number(f.seaUsd) || 0;
-      const fx = Number(f.fxRate) || 160;
+      const fx = Number(f.fxRate) || 166;
       const seaEtb = seaUsd * fx;
       const inlandEtb = Number(f.inlandEtb) || 0;
       const servicePct = Number(f.servicePct ?? 4);
@@ -946,8 +982,6 @@
       const nbeEtb = seaEtb * (nbePct / 100);
       const vatOnServiceEtb = serviceEtb * (vatPct / 100);
       const totalSeaWithCharges = seaEtb + serviceEtb + nbeEtb + vatOnServiceEtb;
-
-      const totalInlandWithCharges = inlandEtb;
 
       box.innerHTML = `
         <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
@@ -967,72 +1001,113 @@
         </div>
         <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
           <div class="text-[10px] font-bold uppercase text-emerald-800">Inland Freight (ETB)</div>
-          <div class="text-sm font-extrabold text-emerald-900 tabular-nums mt-1">${fmt(totalInlandWithCharges)} ETB</div>
+          <div class="text-sm font-extrabold text-emerald-900 tabular-nums mt-1">${fmt(inlandEtb)} ETB</div>
           <div class="text-[10px] text-emerald-700 mt-0.5">No Svc / VAT / NBE (ETB)</div>
         </div>
         <div class="rounded-xl bg-slate-900 text-white p-3">
           <div class="text-[10px] font-bold uppercase text-sky-200">Total Sea + Charges</div>
           <div class="text-sm font-extrabold tabular-nums mt-1">${fmt(totalSeaWithCharges)} ETB</div>
-          <div class="text-[10px] text-emerald-300 mt-0.5">Combined: ${fmt(totalSeaWithCharges + totalInlandWithCharges)}</div>
+          <div class="text-[10px] text-emerald-300 mt-0.5">Combined: ${fmt(totalSeaWithCharges + inlandEtb)}</div>
         </div>
       `;
     }
 
     function renderLcChargesBreakdown() {
       const box = document.getElementById('lcChargesBreakdownCards');
+      const pbBody = document.getElementById('lcPerBankBreakdownBody');
       if (!box) return;
-      if (!state.lcCharges) state.lcCharges = { swiftUsd: 0, servicePct: 4, nbePct: 1.5, vatPct: 15 };
+      if (!state.lcCharges) state.lcCharges = { swiftUsd: 1500, servicePct: 4, nbePct: 1.5, vatPct: 15 };
 
       const setInp = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
-      const openingFx = Number(state.fxRate ?? 125);
+      const openingFx = Number(state.fxRate ?? 165.199);
       const settlementFx = Number(state.settlementFxRate ?? openingFx);
 
       setInp('lcSettlementFxInput', settlementFx);
-      setInp('lcSwiftUsdInput', state.lcCharges.swiftUsd ?? 0);
+      setInp('lcSwiftUsdInput', state.lcCharges.swiftUsd ?? 1500);
       setInp('lcServicePctInput', state.lcCharges.servicePct ?? 4);
       setInp('lcNbePctInput', state.lcCharges.nbePct ?? 1.5);
 
-      const lc1Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
-      const lc2Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
-      const lc3Usd = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
-      const totalUsd = lc1Usd + lc2Usd + lc3Usd;
-      const openingBaseEtb = totalUsd * openingFx;
-      const settlementBaseEtb = totalUsd * settlementFx;
-      // Pure FX Difference (Excludes VAT, Swift & Service Charge)
+      const list = Array.isArray(state.lcRegister) ? state.lcRegister : [];
+      let totalUsd = 0, openingBaseEtb = 0, settlementBaseEtb = 0, serviceChargeEtb = 0, vatOnServiceEtb = 0, swiftOpenEtb = 0, swiftSettleEtb = 0, nbeFeeEtb = 0;
+
+      if (pbBody) {
+        pbBody.innerHTML = list.map(r => {
+          const amt = Number(r.amountUsd) || 0;
+          const mPct = Number(r.marginPct) || 0;
+          const rOpenFx = Number(r.fxRate ?? openingFx);
+          const rSettleFx = Number(r.settleFxRate ?? settlementFx);
+          const rSvcPct = Number(r.servicePct ?? state.lcCharges.servicePct ?? 4);
+          const rVatPct = Number(r.vatPct ?? state.lcCharges.vatPct ?? 15);
+          const rNbePct = Number(r.nbePct ?? state.lcCharges.nbePct ?? 1.5);
+          const rSwiftUsd = Number(r.swiftUsd ?? state.lcCharges.swiftUsd ?? 0);
+
+          const marginUsd = amt * (mPct / 100);
+          const marginEtb = marginUsd * rOpenFx;
+          const remUsd = amt - marginUsd;
+          const remBaseOpenEtb = remUsd * rOpenFx;
+
+          const oBase = amt * rOpenFx;
+          const oSvc = oBase * (rSvcPct / 100);
+          const oVat = oSvc * (rVatPct / 100);
+          const oSwift = rSwiftUsd * rOpenFx;
+          const oTot = marginEtb + oSvc + oVat + oSwift;
+
+          const sBase = amt * rSettleFx;
+          const fxDiff = sBase - oBase;
+          const sNbe = sBase * (rNbePct / 100);
+          const sSwift = rSwiftUsd * rSettleFx;
+          // Remaining Balance to pay at Settlement = (Settle Base - Margin already paid at Open FX) + NBE Fee + Swift
+          const settleBalNoFees = sBase - marginEtb;
+          const sTot = settleBalNoFees + sNbe + sSwift;
+
+          totalUsd += amt;
+          openingBaseEtb += oBase;
+          settlementBaseEtb += sBase;
+          serviceChargeEtb += oSvc;
+          vatOnServiceEtb += oVat;
+          swiftOpenEtb += oSwift;
+          swiftSettleEtb += sSwift;
+          nbeFeeEtb += sNbe;
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-1.5 px-2.5"><span class="font-bold text-slate-800">${esc(r.bank || '—')}</span> <span class="text-[10px] font-mono text-sky-700">${esc(r.lcNumber || '')}</span></td>
+              <td class="py-1.5 px-2.5 font-mono text-slate-500">${esc(r.piNumber || '—')}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">$${fmt(amt)}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums text-amber-800 font-semibold">${mPct}% · ${fmt(marginEtb)}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${rOpenFx}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${fmt(oBase)}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${fmt(oSvc + oVat)}</td>
+              <td class="py-1.5 px-2.5 text-right font-bold text-sky-700 tabular-nums">${fmt(oTot)}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${rSettleFx}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${fmt(remBaseOpenEtb)}</td>
+              <td class="py-1.5 px-2.5 text-right tabular-nums">${fmt(sNbe)}</td>
+              <td class="py-1.5 px-2.5 text-right font-bold text-emerald-700 tabular-nums">${fmt(sTot)}</td>
+              <td class="py-1.5 px-2.5 text-right font-bold text-amber-800 tabular-nums" title="Pure FX Diff: ${fmt(fxDiff)}">${fmt(settleBalNoFees)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
       const fxOnlyDiffEtb = settlementBaseEtb - openingBaseEtb;
-
-      const swiftUsd = Number(state.lcCharges.swiftUsd) || 0;
-      const swiftOpenEtb = swiftUsd * openingFx;
-      const swiftSettleEtb = swiftUsd * settlementFx;
-      const servicePct = Number(state.lcCharges.servicePct ?? 4);
-      const nbePct = Number(state.lcCharges.nbePct ?? 1.5);
-      const vatPct = Number(state.lcCharges.vatPct ?? 15);
-
-      // Service Charge (4%) on Opening LC Amount (ETB) + VAT (15%) on Service Charge
-      const serviceChargeEtb = openingBaseEtb * (servicePct / 100);
-      const vatOnServiceEtb = serviceChargeEtb * (vatPct / 100);
-      // Opening LC Total (ETB) = Opening Base + Service Charge + VAT on Service + Swift Charge
       const openingTotalEtb = openingBaseEtb + serviceChargeEtb + vatOnServiceEtb + swiftOpenEtb;
-
-      // NBE Fee (1.5%) on Bank Settlement Amount (ETB) + Swift Charge on Settlement
-      const nbeFeeEtb = settlementBaseEtb * (nbePct / 100);
       const settlementTotalEtb = settlementBaseEtb + nbeFeeEtb + swiftSettleEtb;
 
       box.innerHTML = `
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div class="text-[10px] font-bold uppercase text-slate-500">Opening Base LC (ETB)</div>
           <div class="text-sm font-extrabold text-slate-900 tabular-nums mt-1">${fmt(openingBaseEtb)} ETB</div>
-          <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">$${fmt(totalUsd)} @ ${openingFx}</div>
+          <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">$${fmt(totalUsd)}</div>
         </div>
         <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
-          <div class="text-[10px] font-bold uppercase text-sky-800">Service (${servicePct}%) + VAT (${vatPct}%)</div>
+          <div class="text-[10px] font-bold uppercase text-sky-800">Service + VAT (ETB)</div>
           <div class="text-sm font-extrabold text-sky-900 tabular-nums mt-1">${fmt(serviceChargeEtb + vatOnServiceEtb)} ETB</div>
           <div class="text-[10px] text-sky-700 mt-0.5">Svc: ${fmt(serviceChargeEtb)} · VAT: ${fmt(vatOnServiceEtb)}</div>
         </div>
         <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-          <div class="text-[10px] font-bold uppercase text-indigo-800">Swift Charge ($) — Both</div>
+          <div class="text-[10px] font-bold uppercase text-indigo-800">Swift Charge — Both</div>
           <div class="text-sm font-extrabold text-indigo-900 tabular-nums mt-1">${fmt(swiftOpenEtb)} / ${fmt(swiftSettleEtb)}</div>
-          <div class="text-[10px] text-indigo-700 tabular-nums mt-0.5">$${fmt(swiftUsd)} (Open / Settle)</div>
+          <div class="text-[10px] text-indigo-700 tabular-nums mt-0.5">Open / Settle</div>
         </div>
         <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
           <div class="text-[10px] font-bold uppercase text-amber-800">FX Difference (Pure FX)</div>
@@ -1055,7 +1130,7 @@
     function renderLcPoolCards() {
       const box = document.getElementById('lcPoolCards');
       if (!box) return;
-      const fx = Number(state.fxRate ?? 125);
+      const fx = Number(state.fxRate ?? 165.199);
       const lc1 = state.bomRows.reduce((s, r) => s + (Number(r.lc1) || 0) * (Number(r.up) || 0), 0);
       const lc2 = state.bomRows.reduce((s, r) => s + (Number(r.lc2) || 0) * (Number(r.up) || 0), 0);
       const lc3 = state.bomRows.reduce((s, r) => s + (Number(r.lc3) || 0) * (Number(r.up) || 0), 0);
@@ -1076,7 +1151,7 @@
         <div class="bg-slate-900 text-white rounded-2xl shadow-sm p-4 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] font-bold uppercase text-sky-200">Total LC (ETB @ Rate)</span>
-            <input id="topFxRateInput" type="number" step="0.01" value="${fx}" oninput="updateGlobalFxRate(this.value)" class="w-20 rounded bg-slate-800 border border-sky-400/60 px-2 py-0.5 text-xs font-bold text-white text-right tabular-nums" />
+            <input id="topFxRateInput" type="number" step="0.001" value="${fx}" oninput="updateGlobalFxRate(this.value)" class="w-20 rounded bg-slate-800 border border-sky-400/60 px-2 py-0.5 text-xs font-bold text-white text-right tabular-nums" />
           </div>
           <div class="text-xl font-extrabold tabular-nums">${fmt(totalUsd * fx)}</div>
         </div>
@@ -1089,8 +1164,15 @@
       const m = (state.lcRegister && state.lcRegister[idx]) ? state.lcRegister[idx] : (state.lcMeta || {});
       const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v ?? ''; };
       setVal('lcBankInput', m.bank || '');
+      setVal('lcPiNumberInput', m.piNumber || '');
       setVal('lcNumberInput', m.lcNumber || '');
-      setVal('lcMarginPctInput', m.marginPct ?? 20);
+      setVal('lcMarginPctInput', m.marginPct ?? 10);
+      setVal('lcFxRateFormInput', m.fxRate ?? state.fxRate ?? 165.199);
+      setVal('lcSettleFxFormInput', m.settleFxRate ?? state.settlementFxRate ?? 166);
+      setVal('lcServicePctFormInput', m.servicePct ?? state.lcCharges?.servicePct ?? 4);
+      setVal('lcSwiftUsdFormInput', m.swiftUsd ?? state.lcCharges?.swiftUsd ?? 1500);
+      setVal('lcVatPctFormInput', m.vatPct ?? state.lcCharges?.vatPct ?? 15);
+      setVal('lcNbePctFormInput', m.nbePct ?? state.lcCharges?.nbePct ?? 1.5);
       setVal('lcOpenDateInput', m.openDate || '');
       setVal('lcShipDateInput', m.shipDate || '');
       setVal('lcExpiryDateInput', m.expiryDate || '');
@@ -1103,8 +1185,15 @@
       if (!r) return;
       const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
       set('lcBankInput', r.bank || '');
+      set('lcPiNumberInput', r.piNumber || '');
       set('lcNumberInput', r.lcNumber || '');
-      set('lcMarginPctInput', r.marginPct ?? 20);
+      set('lcMarginPctInput', r.marginPct ?? 10);
+      set('lcFxRateFormInput', r.fxRate ?? state.fxRate ?? 165.199);
+      set('lcSettleFxFormInput', r.settleFxRate ?? state.settlementFxRate ?? 166);
+      set('lcServicePctFormInput', r.servicePct ?? state.lcCharges?.servicePct ?? 4);
+      set('lcSwiftUsdFormInput', r.swiftUsd ?? state.lcCharges?.swiftUsd ?? 1500);
+      set('lcVatPctFormInput', r.vatPct ?? state.lcCharges?.vatPct ?? 15);
+      set('lcNbePctFormInput', r.nbePct ?? state.lcCharges?.nbePct ?? 1.5);
       set('lcOpenDateInput', r.openDate || '');
       set('lcShipDateInput', r.shipDate || '');
       set('lcExpiryDateInput', r.expiryDate || '');
@@ -1114,24 +1203,32 @@
       const sel = document.getElementById('lcTrancheSelect');
       const idx = sel ? Number(sel.value) || 0 : 0;
       const bank = (document.getElementById('lcBankInput')?.value || '').trim();
+      const piNumber = (document.getElementById('lcPiNumberInput')?.value || '').trim();
       const lcNumber = (document.getElementById('lcNumberInput')?.value || '').trim();
       const marginPct = Number(document.getElementById('lcMarginPctInput')?.value) || 0;
+      const fxRate = Number(document.getElementById('lcFxRateFormInput')?.value) || 0;
+      const settleFxRate = Number(document.getElementById('lcSettleFxFormInput')?.value) || 0;
+      const servicePct = Number(document.getElementById('lcServicePctFormInput')?.value) || 0;
+      const swiftUsd = Number(document.getElementById('lcSwiftUsdFormInput')?.value) || 0;
+      const vatPct = Number(document.getElementById('lcVatPctFormInput')?.value) || 0;
+      const nbePct = Number(document.getElementById('lcNbePctFormInput')?.value) || 0;
       const openDate = document.getElementById('lcOpenDateInput')?.value || '';
       const shipDate = document.getElementById('lcShipDateInput')?.value || '';
       const expiryDate = document.getElementById('lcExpiryDateInput')?.value || '';
       const settleDate = document.getElementById('lcSettleDateInput')?.value || '';
 
       if (!Array.isArray(state.lcRegister)) state.lcRegister = [];
-      const labels = ['1st LC', '2nd LC', '3rd LC+'];
+      const labels = ['1st LC+', '2nd LC+', '3rd LC+'];
       while (state.lcRegister.length <= idx) {
-        state.lcRegister.push({ tranche: labels[state.lcRegister.length] || `${state.lcRegister.length + 1}th LC`, bank: '', lcNumber: '', amountUsd: 0, marginPct: 20, openDate: '', shipDate: '', expiryDate: '' });
+        state.lcRegister.push({ tranche: labels[state.lcRegister.length] || `${state.lcRegister.length + 1}th LC+`, bank: '', piNumber: '', lcNumber: '', amountUsd: 0, marginPct: 0, fxRate: 165.199, settleFxRate: 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '', shipDate: '', expiryDate: '' });
       }
-      Object.assign(state.lcRegister[idx], { bank, lcNumber, marginPct, openDate, shipDate, expiryDate });
+      Object.assign(state.lcRegister[idx], { bank, piNumber, lcNumber, marginPct, fxRate, settleFxRate, servicePct, swiftUsd, vatPct, nbePct, openDate, shipDate, expiryDate });
       if (idx === 0) {
-        state.lcMeta = { ...state.lcMeta, bank, lcNumber, marginPct, openDate, shipDate, expiryDate, settleDate };
+        state.lcMeta = { ...state.lcMeta, bank, piNumber, lcNumber, marginPct, openDate, shipDate, expiryDate, settleDate };
       }
       saveState(true);
       renderLcRegister();
+      renderLcChargesBreakdown();
       renderReminders();
       showBanner(`Saved ${state.lcRegister[idx].tranche} (${bank || 'Bank'}) to LC Table!`, 'ok');
     }
@@ -1140,28 +1237,33 @@
       const sel = document.getElementById('lcTrancheSelect');
       const idx = sel ? Number(sel.value) || 0 : 0;
       if (!state.lcMeta) state.lcMeta = {};
-      const val = (k === 'marginPct') ? (Number(v) || 0) : v;
+      const isNum = ['marginPct', 'fxRate', 'settleFxRate', 'servicePct', 'swiftUsd', 'vatPct', 'nbePct'].includes(k);
+      const val = isNum ? (Number(v) || 0) : v;
       if (idx === 0 || k === 'settleDate') state.lcMeta[k] = val;
-      if (state.lcRegister && state.lcRegister[idx] && ['bank', 'lcNumber', 'marginPct', 'openDate', 'shipDate', 'expiryDate'].includes(k)) {
+      if (state.lcRegister && state.lcRegister[idx]) {
         state.lcRegister[idx][k] = val;
       }
       saveState(true);
       renderLcRegister();
+      renderLcChargesBreakdown();
       renderReminders();
     }
 
     function addLcRegisterRow() {
-      state.lcRegister.push({ tranche: `${state.lcRegister.length + 1}th LC`, bank: '', lcNumber: '', amountUsd: 0, marginPct: 20, openDate: '', shipDate: '', expiryDate: '' });
+      state.lcRegister.push({ tranche: `${state.lcRegister.length + 1}th LC+`, bank: '', piNumber: '', lcNumber: '', amountUsd: 0, marginPct: 0, fxRate: state.fxRate ?? 165.199, settleFxRate: state.settlementFxRate ?? 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '', shipDate: '', expiryDate: '' });
       saveState(true);
       renderLcRegister();
+      renderLcChargesBreakdown();
       renderReminders();
     }
 
     function updateLcRegisterRow(i, k, v) {
       if (!state.lcRegister[i]) return;
-      state.lcRegister[i][k] = ['amountUsd', 'marginPct'].includes(k) ? (Number(v) || 0) : v;
+      const isNum = ['amountUsd', 'marginPct', 'fxRate', 'settleFxRate', 'servicePct', 'swiftUsd', 'vatPct', 'nbePct'].includes(k);
+      state.lcRegister[i][k] = isNum ? (Number(v) || 0) : v;
       saveState(true);
       renderLcRegister();
+      renderLcChargesBreakdown();
       renderReminders();
     }
 
@@ -1169,30 +1271,68 @@
       state.lcRegister.splice(i, 1);
       saveState(true);
       renderLcRegister();
+      renderLcChargesBreakdown();
       renderReminders();
     }
 
     function renderLcRegister() {
       const tbody = document.getElementById('lcRegisterBody');
       if (!tbody) return;
-      const fx = Number(state.fxRate ?? 125);
+      const fx = Number(state.fxRate ?? 165.199);
       const totalMarginUsd = (state.lcRegister || []).reduce((s, r) => s + (Number(r.amountUsd) || 0) * ((Number(r.marginPct) || 0) / 100), 0);
       const badge = document.getElementById('marginSummaryBadge');
       if (badge) badge.textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginUsd * fx)} ETB)`;
-      tbody.innerHTML = (state.lcRegister || []).map((r, i) => `
+      tbody.innerHTML = (state.lcRegister || []).map((r, i) => {
+        const amt = Number(r.amountUsd) || 0;
+        const mPct = Number(r.marginPct) || 0;
+        const rOpenFx = Number(r.fxRate ?? fx);
+        const rSettleFx = Number(r.settleFxRate ?? state.settlementFxRate ?? rOpenFx);
+        const rSvcPct = Number(r.servicePct ?? 4);
+        const rSwiftUsd = Number(r.swiftUsd ?? 0);
+        const rVatPct = Number(r.vatPct ?? 15);
+        const rNbePct = Number(r.nbePct ?? 1.5);
+
+        const marginUsd = amt * (mPct / 100);
+        const marginEtb = marginUsd * rOpenFx;
+        const remBaseOpenEtb = (amt - marginUsd) * rOpenFx;
+
+        const oBase = amt * rOpenFx;
+        const oSvc = oBase * (rSvcPct / 100);
+        const oVat = oSvc * (rVatPct / 100);
+        // Opening Total = Margin paid at opening + Service Charge + VAT + Swift
+        const oTot = marginEtb + oSvc + oVat + (rSwiftUsd * rOpenFx);
+
+        const sBase = amt * rSettleFx;
+        const fxDiff = sBase - oBase;
+        const sNbe = sBase * (rNbePct / 100);
+        // Settlement Due = Remaining balance (e.g. 90% at Open FX) + Pure FX Diff on full LC + NBE Fee + Swift
+        const sTot = remBaseOpenEtb + fxDiff + sNbe + (rSwiftUsd * rSettleFx);
+
+        return `
         <tr class="hover:bg-slate-50">
-          <td class="py-1.5 px-2"><input value="${esc(r.tranche)}" oninput="updateLcRegisterRow(${i},'tranche',this.value)" class="w-20 rounded border border-slate-200 px-1.5 py-1 font-semibold" /></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.bank)}" oninput="updateLcRegisterRow(${i},'bank',this.value)" class="w-36 rounded border border-slate-200 px-1.5 py-1" /></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.lcNumber)}" oninput="updateLcRegisterRow(${i},'lcNumber',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${r.amountUsd || 0}" oninput="updateLcRegisterRow(${i},'amountUsd',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.1" value="${r.marginPct || 0}" oninput="updateLcRegisterRow(${i},'marginPct',this.value)" class="w-16 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.tranche)}" oninput="updateLcRegisterRow(${i},'tranche',this.value)" class="w-16 rounded border border-slate-200 px-1.5 py-1 font-semibold" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.bank)}" oninput="updateLcRegisterRow(${i},'bank',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.piNumber || '')}" oninput="updateLcRegisterRow(${i},'piNumber',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+          <td class="py-1.5 px-2"><input value="${esc(r.lcNumber || '')}" oninput="updateLcRegisterRow(${i},'lcNumber',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${amt}" oninput="updateLcRegisterRow(${i},'amountUsd',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.1" value="${mPct}" oninput="updateLcRegisterRow(${i},'marginPct',this.value)" class="w-14 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-right font-semibold text-amber-800 tabular-nums">$${fmt(marginUsd)}</td>
+          <td class="py-1.5 px-2 text-right font-semibold text-amber-800 tabular-nums">${fmt(marginEtb)}</td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${rOpenFx}" oninput="updateLcRegisterRow(${i},'fxRate',this.value)" class="w-18 rounded border border-sky-200 bg-sky-50/40 px-1 py-1 text-right tabular-nums font-semibold" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${rSettleFx}" oninput="updateLcRegisterRow(${i},'settleFxRate',this.value)" class="w-18 rounded border border-emerald-200 bg-emerald-50/40 px-1 py-1 text-right tabular-nums font-semibold" /></td>
+          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rSvcPct}" oninput="updateLcRegisterRow(${i},'servicePct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${rSwiftUsd}" oninput="updateLcRegisterRow(${i},'swiftUsd',this.value)" class="w-16 rounded border border-amber-200 px-1 py-1 text-right tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rVatPct}" oninput="updateLcRegisterRow(${i},'vatPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rNbePct}" oninput="updateLcRegisterRow(${i},'nbePct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+          <td class="py-1.5 px-2 text-right font-bold text-sky-700 tabular-nums">${fmt(oTot)}</td>
+          <td class="py-1.5 px-2 text-right font-bold text-emerald-700 tabular-nums">${fmt(sTot)}</td>
           <td class="py-1.5 px-2"><input type="date" value="${esc(r.openDate || '')}" onchange="updateLcRegisterRow(${i},'openDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
           <td class="py-1.5 px-2"><input type="date" value="${esc(r.shipDate || '')}" onchange="updateLcRegisterRow(${i},'shipDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
           <td class="py-1.5 px-2"><input type="date" value="${esc(r.expiryDate || '')}" onchange="updateLcRegisterRow(${i},'expiryDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
           <td class="py-1.5 px-2 whitespace-nowrap space-x-1">${reminderBadge(r.shipDate, 'Ship')} ${reminderBadge(r.expiryDate, 'Exp')}</td>
           <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteLcRegisterRow(${i})" class="text-rose-600 font-bold">✕</button></td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
     }
 
     function addContainerRow() {
@@ -1221,16 +1361,16 @@
         const trackUrl = CARRIER_TRACK_URLS[c.carrier] || CARRIER_TRACK_URLS.ESL;
         return `
           <tr class="hover:bg-slate-50">
-            <td class="py-1.5 px-2"><input value="${esc(c.lcNo)}" oninput="updateContainerRow(${i},'lcNo',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.lcNo || '')}" oninput="updateContainerRow(${i},'lcNo',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
             <td class="py-1.5 px-2">
               <select onchange="updateContainerRow(${i},'carrier',this.value);renderContainers()" class="rounded border border-slate-200 px-1.5 py-1 bg-white">
                 ${Object.keys(CARRIER_TRACK_URLS).map(k => `<option value="${k}" ${c.carrier === k ? 'selected' : ''}>${k}</option>`).join('')}
               </select>
             </td>
-            <td class="py-1.5 px-2"><input value="${esc(c.containerNo)}" oninput="updateContainerRow(${i},'containerNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
-            <td class="py-1.5 px-2"><input value="${esc(c.bolNo)}" oninput="updateContainerRow(${i},'bolNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
-            <td class="py-1.5 px-2"><input value="${esc(c.eta)}" oninput="updateContainerRow(${i},'eta',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" placeholder="ETA / Port" /></td>
-            <td class="py-1.5 px-2"><input value="${esc(c.status)}" oninput="updateContainerRow(${i},'status',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.containerNo || '')}" oninput="updateContainerRow(${i},'containerNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.bolNo || c.bol || '')}" oninput="updateContainerRow(${i},'bolNo',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.eta || '')}" oninput="updateContainerRow(${i},'eta',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" placeholder="ETA / Port" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(c.status || '')}" oninput="updateContainerRow(${i},'status',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>
             <td class="py-1.5 px-2 no-print"><a href="${trackUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-sky-50 border border-sky-200 text-sky-700 font-bold hover:bg-sky-100">Track ↗</a></td>
             <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteContainerRow(${i})" class="text-rose-600 font-bold">✕</button></td>
           </tr>
@@ -1270,7 +1410,6 @@
       `).join('');
     }
 
-    // Backup / Restore / Sync Code
     function downloadBackupJson() {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1333,7 +1472,6 @@
       showBanner('Update broadcasted to open tabs and Sync Code copied!', 'ok');
     }
 
-    // Master Summary BOM
     function addBomRow() {
       state.bomRows.push({ desc: 'New Item', hs: '', unit: 'PCS.', totalQty: 0, up: 0, lc1: 0, lc2: 0, lc3: 0, custom: {} });
       saveState(false);
@@ -1347,7 +1485,6 @@
       state.bomCustomCols.push({ key: 'bcol_' + Date.now(), label: label.trim() });
       saveState(true);
       renderBomTable();
-      showBanner(`Added BOM column "${label.trim()}".`, 'ok');
     }
 
     function updateBomCustomCell(i, key, val) {
@@ -1361,7 +1498,6 @@
       state.bomRows = MASTER_BOM_SEED.map(x => ({ ...x, custom: {} }));
       saveState(false);
       renderBomTable();
-      showBanner('Reset to full 46 BOM items.', 'ok');
     }
 
     function updateBomRow(i, k, v) {
@@ -1470,32 +1606,20 @@
       URL.revokeObjectURL(url);
     }
 
-    // Bulk Customs Calculator (Persists Customs FX, Sea Freight, Corridor, Inland, Insurance)
     function updateBulkMetaField(k, v) {
-      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '25.96', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
       state.bulkMeta[k] = (k === 'corridorPct') ? String(v) : (Number(v) || 0);
       saveState(false);
       recalcBulk();
     }
 
     function loadMasterSummaryIntoBulk() {
-      state.bulkRows = state.bomRows.map(r => {
-        return {
-          lcNo: state.lcMeta?.lcNumber || 'RI0110261ST',
-          desc: r.desc,
-          hs: r.hs,
-          up: Number(r.up) || 0,
-          p1: Number(r.lc1) || 0,
-          p2: Number(r.lc2) || 0,
-          p3: Number(r.lc3) || 0,
-          dutyPct: 5,
-          surtaxPct: 0,
-          socPct: 3,
-          vatPct: 15,
-          whtPct: 0,
-          bolBoe: ''
-        };
-      }).filter(x => (x.p1 + x.p2 + x.p3) > 0);
+      state.bulkRows = state.bomRows.map(r => ({
+        lcNo: state.lcMeta?.lcNumber || 'RI0110261ST',
+        desc: r.desc, hs: r.hs, up: Number(r.up) || 0,
+        p1: Number(r.lc1) || 0, p2: Number(r.lc2) || 0, p3: Number(r.lc3) || 0,
+        dutyPct: 5, surtaxPct: 0, socPct: 3, vatPct: 15, whtPct: 0, bolBoe: ''
+      })).filter(x => (x.p1 + x.p2 + x.p3) > 0);
       saveState(false);
       renderBulkTable();
     }
@@ -1507,13 +1631,12 @@
     }
 
     function addBulkColumn() {
-      const label = prompt('New Customs column name (e.g. BOE Date, Remarks):');
+      const label = prompt('New Customs column name:');
       if (!label || !label.trim()) return;
       if (!Array.isArray(state.bulkCustomCols)) state.bulkCustomCols = [];
       state.bulkCustomCols.push({ key: 'col_' + Date.now(), label: label.trim() });
       saveState(false);
       renderBulkTable();
-      showBanner(`Added column "${label.trim()}".`, 'ok');
     }
 
     function updateBulkCustomCell(i, key, val) {
@@ -1543,17 +1666,17 @@
     }
 
     function recalcBulk() {
-      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '13.56', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
+      if (!state.bulkMeta) state.bulkMeta = { seaFreightUsd: 0, corridorPct: '25.96', inlandTotalEtb: 0, insuranceTotalEtb: 0 };
       const bulkFxEl = document.getElementById('bulkFxRate');
       const seaEl = document.getElementById('bulkSeaFreightUsd');
       const corEl = document.getElementById('bulkCorridor');
       const inlEl = document.getElementById('bulkInlandTotalEtb');
       const insEl = document.getElementById('bulkInsuranceTotalEtb');
 
-      const fx = Math.max(0.01, Number(state.customsFxRate ?? state.fxRate ?? bulkFxEl?.value ?? 125));
+      const fx = Math.max(0.01, Number(state.customsFxRate ?? state.fxRate ?? bulkFxEl?.value ?? 164));
       if (bulkFxEl && document.activeElement !== bulkFxEl) bulkFxEl.value = fx;
       if (seaEl && document.activeElement !== seaEl) seaEl.value = state.bulkMeta.seaFreightUsd ?? 0;
-      if (corEl && document.activeElement !== corEl) corEl.value = state.bulkMeta.corridorPct ?? '13.56';
+      if (corEl && document.activeElement !== corEl) corEl.value = state.bulkMeta.corridorPct ?? '25.96';
       if (inlEl && document.activeElement !== inlEl) inlEl.value = state.bulkMeta.inlandTotalEtb ?? 0;
       if (insEl && document.activeElement !== insEl) insEl.value = state.bulkMeta.insuranceTotalEtb ?? 0;
 
@@ -1645,27 +1768,13 @@
       if (thead) {
         thead.innerHTML = `
           <tr>
-            <th class="py-2 px-2">Item</th>
-            <th class="py-2 px-2">HS</th>
-            <th class="py-2 px-2">Partial LC #</th>
-            <th class="py-2 px-2 text-right">U/P ($)</th>
-            <th class="py-2 px-2 text-right">1st</th>
-            <th class="py-2 px-2 text-right">2nd</th>
-            <th class="py-2 px-2 text-right">3rd</th>
-            <th class="py-2 px-2 text-right">FOB ($)</th>
-            <th class="py-2 px-2 text-right">Sea (ETB)</th>
-            <th class="py-2 px-2 text-right">Inland</th>
-            <th class="py-2 px-2 text-right">Ins.</th>
-            <th class="py-2 px-2 text-right">CIF (ETB)</th>
-            <th class="py-2 px-2 text-right">Duty%</th>
-            <th class="py-2 px-2 text-right">Sur%</th>
-            <th class="py-2 px-2 text-right">Soc%</th>
-            <th class="py-2 px-2 text-right">VAT%</th>
-            <th class="py-2 px-2 text-right">WHT (Exempt)</th>
-            <th class="py-2 px-2">BOL / BOE</th>
+            <th class="py-2 px-2">Item</th><th class="py-2 px-2">HS</th><th class="py-2 px-2">Partial LC #</th>
+            <th class="py-2 px-2 text-right">U/P ($)</th><th class="py-2 px-2 text-right">1st</th><th class="py-2 px-2 text-right">2nd</th><th class="py-2 px-2 text-right">3rd</th>
+            <th class="py-2 px-2 text-right">FOB ($)</th><th class="py-2 px-2 text-right">Sea (ETB)</th><th class="py-2 px-2 text-right">Inland</th><th class="py-2 px-2 text-right">Ins.</th><th class="py-2 px-2 text-right">CIF (ETB)</th>
+            <th class="py-2 px-2 text-right">Duty%</th><th class="py-2 px-2 text-right">Sur%</th><th class="py-2 px-2 text-right">Soc%</th><th class="py-2 px-2 text-right">VAT%</th>
+            <th class="py-2 px-2 text-right">WHT (Exempt)</th><th class="py-2 px-2">BOL / BOE</th>
             ${customCols.map(c => `<th class="py-2 px-2">${esc(c.label)}</th>`).join('')}
-            <th class="py-2 px-2 text-right">Total Tax</th>
-            <th class="py-2 px-2 text-center no-print">Del</th>
+            <th class="py-2 px-2 text-right">Total Tax</th><th class="py-2 px-2 text-center no-print">Del</th>
           </tr>
         `;
       }
@@ -1699,65 +1808,20 @@
       recalcBulk();
     }
 
-    // User Management & Strict Login Lock
     const PERMISSION_GROUPS = [
-      {
-        title: 'CORE',
-        items: [
-          { key: 'dashboard', label: 'Dashboard & LC Monitor' },
-          { key: 'notifications', label: 'Alerts & Reminders' }
-        ]
-      },
-      {
-        title: 'LC & BANKING',
-        items: [
-          { key: 'lcView', label: 'View LC Pool & Register' },
-          { key: 'lcEdit', label: 'Add / Edit LC & Margin' }
-        ]
-      },
-      {
-        title: 'BOM & PROCUREMENT',
-        items: [
-          { key: 'bomView', label: 'View Transformer & Master BOM' },
-          { key: 'bomEdit', label: 'Add / Edit BOM Items & Export' }
-        ]
-      },
-      {
-        title: 'CUSTOMS & TAX',
-        items: [
-          { key: 'customsView', label: 'View Customs Cost Calculator' },
-          { key: 'customsEdit', label: 'Edit Freight, Corridor & Taxes' }
-        ]
-      },
-      {
-        title: 'LOGISTICS & CONTAINERS',
-        items: [
-          { key: 'containersView', label: 'View Container & BOL Tracking' },
-          { key: 'containersEdit', label: 'Add / Edit Containers & Status' }
-        ]
-      },
-      {
-        title: 'SECURITY & DELETE (RESTRICTED)',
-        items: [
-          { key: 'docsManage', label: 'Document Vault (Attach / Download)' },
-          { key: 'deleteRecords', label: 'Delete Records' },
-          { key: 'approveRecords', label: 'Approve / Authorize Records' }
-        ]
-      },
-      {
-        title: 'SYSTEM & ADMIN',
-        items: [
-          { key: 'backupSync', label: 'Backup, Restore & Team Sync' },
-          { key: 'userManage', label: 'User Management & Access' }
-        ]
-      }
+      { title: 'CORE', items: [{ key: 'dashboard', label: 'Dashboard & LC Monitor' }, { key: 'notifications', label: 'Alerts & Reminders' }] },
+      { title: 'LC & BANKING', items: [{ key: 'lcView', label: 'View LC Pool & Register' }, { key: 'lcEdit', label: 'Add / Edit LC & Margin' }] },
+      { title: 'BOM & PROCUREMENT', items: [{ key: 'bomView', label: 'View Transformer & Master BOM' }, { key: 'bomEdit', label: 'Add / Edit BOM Items & Export' }] },
+      { title: 'CUSTOMS & TAX', items: [{ key: 'customsView', label: 'View Customs Cost Calculator' }, { key: 'customsEdit', label: 'Edit Freight, Corridor & Taxes' }] },
+      { title: 'LOGISTICS & CONTAINERS', items: [{ key: 'containersView', label: 'View Container & BOL Tracking' }, { key: 'containersEdit', label: 'Add / Edit Containers & Status' }] },
+      { title: 'SECURITY & DELETE (RESTRICTED)', items: [{ key: 'docsManage', label: 'Document Vault' }, { key: 'deleteRecords', label: 'Delete Records' }, { key: 'approveRecords', label: 'Approve / Authorize Records' }] },
+      { title: 'SYSTEM & ADMIN', items: [{ key: 'backupSync', label: 'Backup, Restore & Team Sync' }, { key: 'userManage', label: 'User Management & Access' }] }
     ];
 
     function defaultPermissionsForRole(role) {
       const isAdmin = role === 'Admin' || role === 'Manager';
       return {
-        dashboard: true,
-        notifications: true,
+        dashboard: true, notifications: true,
         lcView: isAdmin || role === 'Finance / LC Officer' || role === 'Auditor' || role === 'Viewer',
         lcEdit: isAdmin || role === 'Finance / LC Officer',
         bomView: isAdmin || role === 'Procurement / BOM' || role === 'Operator' || role === 'Auditor' || role === 'Viewer',
@@ -1782,25 +1846,31 @@
       const password = (document.getElementById('newUserPass').value || '').trim();
       if (!name) return showBanner('Enter a user name.', 'err');
       if (password.length < 4) return showBanner('Password must be at least 4 characters.', 'err');
-      const newUser = { id: 'u-' + Date.now(), name, role, password, permissions: defaultPermissionsForRole(role) };
+      const newUser = { id: 'u-' + Date.now(), name, role, password, active: true, failedAttempts: 0, permissions: defaultPermissionsForRole(role) };
       state.users.push(newUser);
       document.getElementById('newUserName').value = '';
       document.getElementById('newUserPass').value = '';
       saveState(true);
       renderUsers();
       openEditAccessModal(newUser.id);
-      showBanner(`User "${name}" created. Configure module access below.`, 'ok');
+    }
+
+    function reactivateUserAccount(uid) {
+      const u = (state.users || []).find(x => x.id === uid);
+      if (!u) return;
+      u.active = true;
+      u.failedAttempts = 0;
+      saveState(true);
+      renderUsers();
+      showBanner(`${u.name} has been reactivated and unlocked by Admin.`, 'ok');
     }
 
     function deleteUserAccount(uid) {
       if (state.users.length <= 1) return showBanner('Cannot delete the last remaining user.', 'err');
-      const u = state.users.find(x => x.id === uid);
-      if (!u) return;
       state.users = state.users.filter(x => x.id !== uid);
       if (state.activeUserId === uid) state.activeUserId = state.users[0].id;
       saveState(true);
       renderUsers();
-      showBanner(`Deleted user "${u.name}".`, 'ok');
     }
 
     function openEditAccessModal(uid) {
@@ -1818,7 +1888,7 @@
           <div class="space-y-1.5">
             ${g.items.map(it => `
               <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-800">
-                <input type="checkbox" data-perm-key="${esc(it.key)}" ${u.permissions[it.key] ? 'checked' : ''} class="w-4 h-4 rounded border-slate-300 text-sky-700 focus:ring-sky-500" />
+                <input type="checkbox" data-perm-key="${esc(it.key)}" ${u.permissions[it.key] ? 'checked' : ''} class="w-4 h-4 rounded border-slate-300 text-sky-700" />
                 <span>${esc(it.label)}</span>
               </label>
             `).join('')}
@@ -1840,9 +1910,7 @@
       if (!u) return;
       const newRole = document.getElementById('editAccessRole').value;
       const newPass = (document.getElementById('editAccessPass').value || '').trim();
-      if (newPass && newPass.length < 4) {
-        return showBanner('New password must be at least 4 characters.', 'err');
-      }
+      if (newPass && newPass.length < 4) return showBanner('New password must be at least 4 characters.', 'err');
       u.role = newRole;
       if (newPass) u.password = newPass;
       const perms = {};
@@ -1853,92 +1921,89 @@
       saveState(true);
       closeEditAccessModal();
       renderUsers();
-      showBanner(`Updated access permissions for "${u.name}".`, 'ok');
     }
 
     function renderUsers() {
       const box = document.getElementById('usersList');
       if (!box) return;
-      box.innerHTML = state.users.map(u => `
-        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${u.id === state.activeUserId ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700'}">
-          <span>${esc(u.name)} (${esc(u.role)}) ${u.password ? '🔒' : '⚪'}</span>
+      box.innerHTML = state.users.map(u => {
+        const isLocked = u.active === false;
+        const badgeCls = isLocked
+          ? 'bg-rose-50 border-rose-300 text-rose-800'
+          : (u.id === state.activeUserId ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-slate-50 border-slate-200 text-slate-700');
+        return `
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${badgeCls}">
+          <span>${esc(u.name)} (${esc(u.role)}) ${isLocked ? '⛔ Inactive' : (u.password ? '🔒' : '⚪')}</span>
+          ${isLocked ? `<button type="button" onclick="reactivateUserAccount('${esc(u.id)}')" title="Reactivate User" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">🔓 Activate</button>` : ''}
           <button type="button" onclick="openEditAccessModal('${esc(u.id)}')" title="Edit Access & Password" class="text-sky-700 hover:text-sky-900 font-bold px-1">⚙️</button>
           ${state.users.length > 1 ? `<button type="button" onclick="deleteUserAccount('${esc(u.id)}')" title="Delete User" class="text-rose-600 hover:text-rose-800 font-bold px-1">✕</button>` : ''}
         </div>
-      `).join('');
+      `;
+      }).join('');
       const active = state.users.find(x => x.id === state.activeUserId) || state.users[0];
       const badge = document.getElementById('currentUserBadge');
       if (badge && active) badge.textContent = `${active.name} (${active.role})`;
     }
 
     function openLoginModal(required = false) {
-      loginRequiredMode = required;
       const modal = document.getElementById('loginModal');
       const sel = document.getElementById('loginUserSelect');
       const err = document.getElementById('loginError');
       if (!Array.isArray(state.users) || state.users.length === 0) {
-        state.users = [{ id: 'u-admin', name: 'Admin', role: 'Admin', password: '' }];
+        state.users = [{ id: 'u1', name: 'Admin', role: 'Admin', password: '' }];
       }
-      state.users = state.users.map((u, idx) => ({ ...u, id: u.id || `u-${idx}-${(u.name || 'user').toLowerCase().replace(/\s+/g, '-')}` }));
       sel.innerHTML = state.users.map((u, idx) => `<option value="${esc(u.id)}" data-idx="${idx}">${esc(u.name)} (${esc(u.role)})</option>`).join('');
       document.getElementById('loginPasswordInput').value = '';
       err.classList.add('hidden');
       const cancelBtn = document.getElementById('loginCancelBtn');
       const closeBtn = document.getElementById('loginCloseBtn');
-      const hideDismiss = true;
-      if (cancelBtn) {
-        cancelBtn.classList.toggle('hidden', hideDismiss);
-        cancelBtn.style.display = hideDismiss ? 'none' : '';
-      }
-      if (closeBtn) {
-        closeBtn.classList.toggle('hidden', hideDismiss);
-        closeBtn.style.display = hideDismiss ? 'none' : '';
-      }
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      if (closeBtn) closeBtn.style.display = 'none';
       modal.classList.remove('hidden');
       setTimeout(() => document.getElementById('loginPasswordInput')?.focus(), 50);
     }
 
-    function closeLoginModal() {
-      return;
-    }
+    function closeLoginModal() { return; }
 
     function submitLogin() {
-      try {
-        const sel = document.getElementById('loginUserSelect');
-        const uid = sel ? sel.value : '';
-        const selectedIdx = sel ? sel.selectedIndex : -1;
-        const pass = (document.getElementById('loginPasswordInput').value || '').trim();
-        const users = Array.isArray(state.users) ? state.users : [];
-        const u = users.find(x => String(x.id) === String(uid))
-          || (selectedIdx >= 0 && users[selectedIdx] ? users[selectedIdx] : null)
-          || users[0];
-        const err = document.getElementById('loginError');
-        if (!u) {
-          if (err) {
-            err.textContent = 'User not found. Please select a valid user.';
-            err.classList.remove('hidden');
-          }
-          return;
-        }
-        const savedPass = (u.password || '').trim();
-        if (savedPass && savedPass !== pass) {
-          if (err) {
-            err.textContent = 'Incorrect password. Access denied.';
-            err.classList.remove('hidden');
-          }
-          return;
-        }
-        state.activeUserId = u.id;
-        try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
-        loginRequiredMode = false;
-        saveState(false);
-        const modal = document.getElementById('loginModal');
-        if (modal) modal.classList.add('hidden');
-        renderUsers();
-        showBanner(`Signed in as ${u.name}.`, 'ok');
-      } catch (e) {
-        console.error('Login error:', e);
+      const sel = document.getElementById('loginUserSelect');
+      const uid = sel ? sel.value : '';
+      const pass = (document.getElementById('loginPasswordInput').value || '').trim();
+      const u = (state.users || []).find(x => String(x.id) === String(uid)) || state.users[sel.selectedIndex] || state.users[0];
+      const err = document.getElementById('loginError');
+      if (!u) return;
+
+      if (u.active === false) {
+        err.textContent = `Account "${u.name}" is INACTIVE (locked after too many wrong attempts). Contact Admin to reactivate.`;
+        err.classList.remove('hidden');
+        return;
       }
+
+      const savedPass = (u.password || '').trim();
+      if (savedPass && savedPass !== pass) {
+        u.failedAttempts = (Number(u.failedAttempts) || 0) + 1;
+        const left = MAX_FAILED_ATTEMPTS - u.failedAttempts;
+        if (left <= 0) {
+          u.active = false;
+          err.textContent = `Wrong password ${MAX_FAILED_ATTEMPTS} times! "${u.name}" is now INACTIVE. Admin must reactivate.`;
+        } else {
+          err.textContent = `Incorrect password! ${left} attempt(s) left before account is locked.`;
+        }
+        saveState(true);
+        renderUsers();
+        err.classList.remove('hidden');
+        return;
+      }
+
+      u.failedAttempts = 0;
+      u.active = true;
+      state.activeUserId = u.id;
+      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
+      saveState(false);
+      document.getElementById('loginModal').classList.add('hidden');
+      renderUsers();
+      resetInactivityTimer();
+      showBanner(`Signed in as ${u.name}.`, 'ok');
     }
 
     function openModelBomModal(modelCode) {
@@ -1992,70 +2057,19 @@
       `).join('');
     }
 
-    if (typeof window.renderReminders !== 'function') {
-      window.renderReminders = function renderReminders() {
-        const box = document.getElementById('reminderBanner');
-        if (!box) return;
-        const list = state.lcRegister || [];
-        if (!list.length) {
-          box.classList.add('hidden');
-          return;
-        }
-        box.className = 'rounded-2xl border border-slate-200 bg-white shadow-sm p-4 space-y-3 no-print';
-        const cardsHtml = list.map(lc => {
-          const sStyle = reminderCardStyle(lc.shipDate);
-          const eStyle = reminderCardStyle(lc.expiryDate);
-          return `
-            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-extrabold text-slate-900">${esc(lc.tranche || 'LC')} — <span class="font-mono text-sky-700">${esc(lc.lcNumber || 'No LC #')}</span></div>
-                <div class="text-[11px] text-slate-500 font-semibold">${esc(lc.bank || '')}</div>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div class="rounded-xl border p-2.5 ${sStyle.box}">
-                  <div class="text-[10px] font-bold uppercase opacity-90">Last Shipment Date</div>
-                  <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.shipDate || 'Not Set')}</div>
-                  <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${sStyle.pill}">${sStyle.label}</span>
-                </div>
-                <div class="rounded-xl border p-2.5 ${eStyle.box}">
-                  <div class="text-[10px] font-bold uppercase opacity-90">LC Expiry Date</div>
-                  <div class="text-sm font-extrabold tabular-nums mt-0.5">${esc(lc.expiryDate || 'Not Set')}</div>
-                  <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${eStyle.pill}">${eStyle.label}</span>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-        box.innerHTML = `
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-sm font-extrabold text-slate-900">LC Expiry &amp; Last Shipment Monitor</h2>
-              <p class="text-[11px] text-slate-500">Green (&gt;30 days) · Yellow (15–30 days) · Red (≤14 days or Expired)</p>
-            </div>
-            <div class="flex items-center gap-1.5 text-[10px] font-bold">
-              <span class="px-2 py-0.5 rounded-full bg-emerald-500 text-white">Safe</span>
-              <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">Warning</span>
-              <span class="px-2 py-0.5 rounded-full bg-rose-500 text-white">Urgent / Exp</span>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${cardsHtml}</div>
-        `;
-      };
-    }
-
     function renderAll() {
-      if (typeof renderReminders === 'function') renderReminders();
-      if (typeof renderLcPoolCards === 'function') renderLcPoolCards();
-      if (typeof renderLcChargesBreakdown === 'function') renderLcChargesBreakdown();
-      if (typeof renderFreightFolder === 'function') renderFreightFolder();
-      if (typeof renderTransformerModels === 'function') renderTransformerModels();
-      if (typeof syncPrimaryLcInputs === 'function') syncPrimaryLcInputs();
-      if (typeof renderLcRegister === 'function') renderLcRegister();
-      if (typeof renderContainers === 'function') renderContainers();
-      if (typeof renderAttachedDocs === 'function') renderAttachedDocs();
-      if (typeof renderBomTable === 'function') renderBomTable();
-      if (typeof renderBulkTable === 'function') renderBulkTable();
-      if (typeof renderUsers === 'function') renderUsers();
+      renderReminders();
+      renderLcPoolCards();
+      renderLcChargesBreakdown();
+      renderFreightFolder();
+      renderTransformerModels();
+      syncPrimaryLcInputs();
+      renderLcRegister();
+      renderContainers();
+      renderAttachedDocs();
+      renderBomTable();
+      renderBulkTable();
+      renderUsers();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
@@ -2063,12 +2077,16 @@
         navigator.serviceWorker.register('sw.js').catch(() => {});
       }
       renderAll();
+      ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach((evt) => {
+        window.addEventListener(evt, resetInactivityTimer, { passive: true });
+      });
+      startCountdownDisplay();
       const hasAnyPassword = state.users.some(u => u.password && u.password.length > 0);
       const isUnlocked = sessionStorage.getItem(SESSION_KEY) === '1';
       if (hasAnyPassword && !isUnlocked) {
         openLoginModal(true);
       } else {
-        openLoginModal(false);
+        resetInactivityTimer();
       }
     });
   </script>
