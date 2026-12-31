@@ -209,6 +209,39 @@
           <tbody id="lcPerBankBreakdownBody" class="divide-y divide-slate-100"></tbody>
         </table>
       </div>
+
+      <!-- Partial Settlement Tracker Folder (Per Shipment) -->
+      <div class="border border-emerald-200 bg-emerald-50/30 rounded-xl p-3.5 space-y-3 mt-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-extrabold text-emerald-950">📁 Partial Settlement Tracker (Per Shipment)</h3>
+            <p class="text-[11px] text-emerald-800/80">Track partial shipments against any LC. Leave blank until a shipment arrives; entering USD &amp; FX automatically deducts from the LC balance.</p>
+          </div>
+          <button type="button" onclick="addPartialSettlementRow()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm no-print">+ Add Partial Settlement</button>
+        </div>
+        <div id="partialSettlementSummaryCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+        <div class="overflow-x-auto border border-emerald-200 bg-white rounded-xl">
+          <table class="w-full text-xs text-left whitespace-nowrap">
+            <thead class="bg-emerald-50 text-emerald-900 uppercase text-[10px] border-b border-emerald-200">
+              <tr>
+                <th class="py-2 px-2">Target LC / Bank</th>
+                <th class="py-2 px-2">Shipment / Ref</th>
+                <th class="py-2 px-2">Date</th>
+                <th class="py-2 px-2 text-right">Amount ($)</th>
+                <th class="py-2 px-2 text-right">FX Rate</th>
+                <th class="py-2 px-2 text-right">Swift ($)</th>
+                <th class="py-2 px-2 text-center">NBE %</th>
+                <th class="py-2 px-2 text-right">Base (ETB)</th>
+                <th class="py-2 px-2 text-right">NBE Fee (ETB)</th>
+                <th class="py-2 px-2 text-right">Swift (ETB)</th>
+                <th class="py-2 px-2 text-right text-emerald-800">Total Settled (ETB)</th>
+                <th class="py-2 px-2 text-center no-print">Del</th>
+              </tr>
+            </thead>
+            <tbody id="partialSettlementBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- 4. Freight & Inland Cost Calculator Folder -->
@@ -769,6 +802,7 @@
           { tranche: '3rd LC+', bank: 'Awash Bank(AIB)', piNumber: '', lcNumber: 'RI0313263RD', amountUsd: 739941.69, marginPct: 0, fxRate: 165.199, settleFxRate: 166, servicePct: 4, swiftUsd: 1500, vatPct: 15, nbePct: 1.5, openDate: '', shipDate: '', expiryDate: '' }
         ],
         containers: [],
+        partialSettlements: [],
         attachedDocs: [],
         bomRows: [],
         bomCustomCols: [],
@@ -1274,66 +1308,252 @@
       saveState(true);
       renderLcRegister();
       renderLcChargesBreakdown();
+      renderPartialSettlements();
       renderReminders();
     }
 
     function renderLcRegister() {
       const tbody = document.getElementById('lcRegisterBody');
       if (!tbody) return;
-      const fx = Number(state.fxRate ?? 165.199);
-      const totalMarginUsd = (state.lcRegister || []).reduce((s, r) => s + (Number(r.amountUsd) || 0) * ((Number(r.marginPct) || 0) / 100), 0);
-      const badge = document.getElementById('marginSummaryBadge');
-      if (badge) badge.textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginUsd * fx)} ETB)`;
-      tbody.innerHTML = (state.lcRegister || []).map((r, i) => {
+      const list = Array.isArray(state.lcRegister) ? state.lcRegister : [];
+      const openingFxDefault = Number(state.fxRate ?? 165.199);
+      const settleFxDefault = Number(state.settlementFxRate ?? openingFxDefault);
+      let totalMarginUsd = 0;
+      let totalMarginEtb = 0;
+
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="21" class="py-5 text-center text-slate-400">No LC records added yet. Click "+ Add LC / Bank Row".</td></tr>`;
+        const badge = document.getElementById('marginSummaryBadge');
+        if (badge) badge.textContent = 'Margin Deposit: $0.00 (0.00 ETB)';
+        return;
+      }
+
+      tbody.innerHTML = list.map((r, i) => {
         const amt = Number(r.amountUsd) || 0;
         const mPct = Number(r.marginPct) || 0;
-        const rOpenFx = Number(r.fxRate ?? fx);
-        const rSettleFx = Number(r.settleFxRate ?? state.settlementFxRate ?? rOpenFx);
-        const rSvcPct = Number(r.servicePct ?? 4);
-        const rSwiftUsd = Number(r.swiftUsd ?? 0);
-        const rVatPct = Number(r.vatPct ?? 15);
-        const rNbePct = Number(r.nbePct ?? 1.5);
+        const openFx = Number(r.fxRate ?? openingFxDefault);
+        const settleFx = Number(r.settleFxRate ?? settleFxDefault);
+        const svcPct = Number(r.servicePct ?? state.lcCharges?.servicePct ?? 4);
+        const swiftUsd = Number(r.swiftUsd ?? state.lcCharges?.swiftUsd ?? 0);
+        const vatPct = Number(r.vatPct ?? state.lcCharges?.vatPct ?? 15);
+        const nbePct = Number(r.nbePct ?? state.lcCharges?.nbePct ?? 1.5);
 
         const marginUsd = amt * (mPct / 100);
-        const marginEtb = marginUsd * rOpenFx;
-        const remBaseOpenEtb = (amt - marginUsd) * rOpenFx;
+        const marginEtb = marginUsd * openFx;
+        const oBase = amt * openFx;
+        const oSvc = oBase * (svcPct / 100);
+        const oVat = oSvc * (vatPct / 100);
+        const oSwift = swiftUsd * openFx;
+        const openTotal = marginEtb + oSvc + oVat + oSwift;
 
-        const oBase = amt * rOpenFx;
-        const oSvc = oBase * (rSvcPct / 100);
-        const oVat = oSvc * (rVatPct / 100);
-        // Opening Total = Margin paid at opening + Service Charge + VAT + Swift
-        const oTot = marginEtb + oSvc + oVat + (rSwiftUsd * rOpenFx);
+        const sBase = amt * settleFx;
+        const sNbe = sBase * (nbePct / 100);
+        const sSwift = swiftUsd * settleFx;
+        const settleDue = (sBase - marginEtb) + sNbe + sSwift;
 
-        const sBase = amt * rSettleFx;
-        const fxDiff = sBase - oBase;
-        const sNbe = sBase * (rNbePct / 100);
-        // Settlement Due = Remaining balance (e.g. 90% at Open FX) + Pure FX Diff on full LC + NBE Fee + Swift
-        const sTot = remBaseOpenEtb + fxDiff + sNbe + (rSwiftUsd * rSettleFx);
+        totalMarginUsd += marginUsd;
+        totalMarginEtb += marginEtb;
 
         return `
-        <tr class="hover:bg-slate-50">
-          <td class="py-1.5 px-2"><input value="${esc(r.tranche)}" oninput="updateLcRegisterRow(${i},'tranche',this.value)" class="w-16 rounded border border-slate-200 px-1.5 py-1 font-semibold" /></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.bank)}" oninput="updateLcRegisterRow(${i},'bank',this.value)" class="w-32 rounded border border-slate-200 px-1.5 py-1" /></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.piNumber || '')}" oninput="updateLcRegisterRow(${i},'piNumber',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
-          <td class="py-1.5 px-2"><input value="${esc(r.lcNumber || '')}" oninput="updateLcRegisterRow(${i},'lcNumber',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${amt}" oninput="updateLcRegisterRow(${i},'amountUsd',this.value)" class="w-24 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.1" value="${mPct}" oninput="updateLcRegisterRow(${i},'marginPct',this.value)" class="w-14 rounded border border-slate-200 px-1 py-1 text-right tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-right font-semibold text-amber-800 tabular-nums">$${fmt(marginUsd)}</td>
-          <td class="py-1.5 px-2 text-right font-semibold text-amber-800 tabular-nums">${fmt(marginEtb)}</td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${rOpenFx}" oninput="updateLcRegisterRow(${i},'fxRate',this.value)" class="w-18 rounded border border-sky-200 bg-sky-50/40 px-1 py-1 text-right tabular-nums font-semibold" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${rSettleFx}" oninput="updateLcRegisterRow(${i},'settleFxRate',this.value)" class="w-18 rounded border border-emerald-200 bg-emerald-50/40 px-1 py-1 text-right tabular-nums font-semibold" /></td>
-          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rSvcPct}" oninput="updateLcRegisterRow(${i},'servicePct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${rSwiftUsd}" oninput="updateLcRegisterRow(${i},'swiftUsd',this.value)" class="w-16 rounded border border-amber-200 px-1 py-1 text-right tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rVatPct}" oninput="updateLcRegisterRow(${i},'vatPct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${rNbePct}" oninput="updateLcRegisterRow(${i},'nbePct',this.value)" class="w-12 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
-          <td class="py-1.5 px-2 text-right font-bold text-sky-700 tabular-nums">${fmt(oTot)}</td>
-          <td class="py-1.5 px-2 text-right font-bold text-emerald-700 tabular-nums">${fmt(sTot)}</td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.openDate || '')}" onchange="updateLcRegisterRow(${i},'openDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.shipDate || '')}" onchange="updateLcRegisterRow(${i},'shipDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
-          <td class="py-1.5 px-2"><input type="date" value="${esc(r.expiryDate || '')}" onchange="updateLcRegisterRow(${i},'expiryDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
-          <td class="py-1.5 px-2 whitespace-nowrap space-x-1">${reminderBadge(r.shipDate, 'Ship')} ${reminderBadge(r.expiryDate, 'Exp')}</td>
-          <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteLcRegisterRow(${i})" class="text-rose-600 font-bold">✕</button></td>
-        </tr>`;
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2"><input value="${esc(r.tranche || '')}" oninput="updateLcRegisterRow(${i},'tranche',this.value)" class="w-20 rounded border border-slate-200 px-1.5 py-1 font-bold" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(r.bank || '')}" oninput="updateLcRegisterRow(${i},'bank',this.value)" class="w-36 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(r.piNumber || '')}" oninput="updateLcRegisterRow(${i},'piNumber',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2"><input value="${esc(r.lcNumber || '')}" oninput="updateLcRegisterRow(${i},'lcNumber',this.value)" class="w-28 rounded border border-sky-200 px-1.5 py-1 font-mono" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${amt}" oninput="updateLcRegisterRow(${i},'amountUsd',this.value)" class="w-28 rounded border border-slate-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.1" value="${mPct}" oninput="updateLcRegisterRow(${i},'marginPct',this.value)" class="w-16 rounded border border-amber-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-amber-800">$${fmt(marginUsd)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-amber-800">${fmt(marginEtb)}</td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${openFx}" oninput="updateLcRegisterRow(${i},'fxRate',this.value)" class="w-20 rounded border border-sky-200 bg-sky-50/40 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${settleFx}" oninput="updateLcRegisterRow(${i},'settleFxRate',this.value)" class="w-20 rounded border border-emerald-200 bg-emerald-50/40 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${svcPct}" oninput="updateLcRegisterRow(${i},'servicePct',this.value)" class="w-14 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${swiftUsd}" oninput="updateLcRegisterRow(${i},'swiftUsd',this.value)" class="w-20 rounded border border-amber-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${vatPct}" oninput="updateLcRegisterRow(${i},'vatPct',this.value)" class="w-14 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${nbePct}" oninput="updateLcRegisterRow(${i},'nbePct',this.value)" class="w-14 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-right tabular-nums font-bold text-sky-700">${fmt(openTotal)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums font-bold text-emerald-700">${fmt(settleDue)}</td>
+            <td class="py-1.5 px-2"><input type="date" value="${esc(r.openDate || '')}" onchange="updateLcRegisterRow(${i},'openDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><input type="date" value="${esc(r.shipDate || '')}" onchange="updateLcRegisterRow(${i},'shipDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><input type="date" value="${esc(r.expiryDate || '')}" onchange="updateLcRegisterRow(${i},'expiryDate',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><div class="flex items-center gap-1">${reminderBadge(r.shipDate, 'Ship')}${reminderBadge(r.expiryDate, 'Exp')}</div></td>
+            <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deleteLcRegisterRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      const badge = document.getElementById('marginSummaryBadge');
+      if (badge) badge.textContent = `Margin Deposit: $${fmt(totalMarginUsd)} (${fmt(totalMarginEtb)} ETB)`;
+    }
+
+    function addPartialSettlementRow() {
+      if (!Array.isArray(state.partialSettlements)) state.partialSettlements = [];
+      const firstLc = (state.lcRegister && state.lcRegister[0]) ? state.lcRegister[0].lcNumber : '';
+      state.partialSettlements.push({
+        id: 'ps_' + Date.now(),
+        lcNumber: firstLc,
+        ref: '',
+        date: '',
+        amountUsd: '',
+        fxRate: '',
+        swiftUsd: '',
+        nbePct: '1.5'
+      });
+      saveState(true);
+      renderPartialSettlements();
+    }
+
+    function updatePartialSettlementRow(i, k, v) {
+      if (!state.partialSettlements || !state.partialSettlements[i]) return;
+      state.partialSettlements[i][k] = v;
+      saveState(false);
+      // Do NOT re-render the whole tbody while typing so focus/cursor never jumps!
+      recalcPartialSettlementRowAndSummary(i);
+    }
+
+    function deletePartialSettlementRow(i) {
+      if (!state.partialSettlements) return;
+      state.partialSettlements.splice(i, 1);
+      saveState(true);
+      renderPartialSettlements();
+    }
+
+    function recalcPartialSettlementRowAndSummary(i) {
+      const list = Array.isArray(state.partialSettlements) ? state.partialSettlements : [];
+      if (typeof i === 'number' && list[i]) {
+        const p = list[i];
+        const amt = Number(p.amountUsd) || 0;
+        const fx = Number(p.fxRate) || 0;
+        const swift = Number(p.swiftUsd) || 0;
+        const nbePct = (p.nbePct === '' || p.nbePct === undefined || p.nbePct === null) ? 1.5 : (Number(p.nbePct) || 0);
+        const baseEtb = amt * fx;
+        const nbeEtb = baseEtb * (nbePct / 100);
+        const swiftEtb = swift * fx;
+        const totalEtb = baseEtb + nbeEtb + swiftEtb;
+
+        const elBase = document.getElementById(`ps-base-${i}`);
+        const elNbe = document.getElementById(`ps-nbe-${i}`);
+        const elSwift = document.getElementById(`ps-swift-${i}`);
+        const elTot = document.getElementById(`ps-tot-${i}`);
+        if (elBase) elBase.textContent = amt && fx ? fmt(baseEtb) : '—';
+        if (elNbe) elNbe.textContent = amt && fx ? fmt(nbeEtb) : '—';
+        if (elSwift) elSwift.textContent = swift && fx ? fmt(swiftEtb) : '—';
+        if (elTot) elTot.textContent = totalEtb > 0 ? fmt(totalEtb) : '—';
+      }
+      renderPartialSettlementSummary();
+    }
+
+    function renderPartialSettlementSummary() {
+      const sumBox = document.getElementById('partialSettlementSummaryCards');
+      if (!sumBox) return;
+      const list = Array.isArray(state.partialSettlements) ? state.partialSettlements : [];
+      const lcs = Array.isArray(state.lcRegister) ? state.lcRegister : [];
+      const openingFxDefault = Number(state.fxRate ?? 165.199);
+      const settleFxDefault = Number(state.settlementFxRate ?? openingFxDefault);
+
+      sumBox.innerHTML = lcs.map(lc => {
+        const totalUsd = Number(lc.amountUsd) || 0;
+        const mPct = Number(lc.marginPct) || 0;
+        const rOpenFx = Number(lc.fxRate ?? openingFxDefault);
+        const rSettleFx = Number(lc.settleFxRate ?? settleFxDefault);
+        const marginEtb = totalUsd * (mPct / 100) * rOpenFx;
+        const totalSettleTargetEtb = Math.max(0, (totalUsd * rSettleFx) - marginEtb);
+
+        const matching = list.filter(p => String(p.lcNumber || '') === String(lc.lcNumber || ''));
+        let settledUsd = 0;
+        let settledEtb = 0;
+        const breakdownLines = matching.map((p, idx) => {
+          const amt = Number(p.amountUsd) || 0;
+          const fx = Number(p.fxRate) || 0;
+          const swift = Number(p.swiftUsd) || 0;
+          const nbePct = (p.nbePct === '' || p.nbePct === undefined || p.nbePct === null) ? 1.5 : (Number(p.nbePct) || 0);
+          const baseEtb = amt * fx;
+          const nbeEtb = baseEtb * (nbePct / 100);
+          const swiftEtb = swift * fx;
+          const rowTotEtb = baseEtb + nbeEtb + swiftEtb;
+          settledUsd += amt;
+          settledEtb += rowTotEtb;
+          if (amt <= 0 && rowTotEtb <= 0) return '';
+          return `<div class="flex items-center justify-between text-[10px] text-slate-600 tabular-nums"><span>${idx + 1}${idx === 0 ? 'st' : idx === 1 ? 'nd' : idx === 2 ? 'rd' : 'th'} Partial${p.ref ? ' (' + esc(p.ref) + ')' : ''}:</span><span class="font-semibold text-emerald-700">$${fmt(amt)} · ${fmt(rowTotEtb)} ETB</span></div>`;
+        }).filter(Boolean).join('');
+
+        const remUsd = Math.max(0, totalUsd - settledUsd);
+        const remEtb = Math.max(0, totalSettleTargetEtb - settledEtb);
+        const pct = totalUsd > 0 ? Math.min(100, (settledUsd / totalUsd) * 100) : 0;
+
+        return `
+          <div class="rounded-xl border border-emerald-200 bg-white p-3 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <span class="font-bold text-slate-800 truncate">${esc(lc.bank || lc.tranche || 'LC')}</span>
+              <span class="font-mono text-[10px] text-sky-700 font-bold">${esc(lc.lcNumber || 'No LC #')}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-emerald-600 rounded-full transition-all" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1 text-[10px] tabular-nums pt-0.5">
+              <div>
+                <div class="text-slate-400">Total LC</div>
+                <div class="font-bold text-slate-800">$${fmt(totalUsd)}</div>
+                <div class="text-slate-500">${fmt(totalSettleTargetEtb)} ETB</div>
+              </div>
+              <div>
+                <div class="text-emerald-700">Settled</div>
+                <div class="font-bold text-emerald-700">$${fmt(settledUsd)}</div>
+                <div class="text-emerald-700">${fmt(settledEtb)} ETB</div>
+              </div>
+              <div class="text-right">
+                <div class="text-amber-700">Remaining</div>
+                <div class="font-bold text-amber-800">$${fmt(remUsd)}</div>
+                <div class="text-amber-800">${fmt(remEtb)} ETB</div>
+              </div>
+            </div>
+            ${breakdownLines ? `<div class="border-t border-slate-100 pt-1.5 space-y-0.5">${breakdownLines}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderPartialSettlements() {
+      const tbody = document.getElementById('partialSettlementBody');
+      if (!tbody) return;
+      renderPartialSettlementSummary();
+      const list = Array.isArray(state.partialSettlements) ? state.partialSettlements : [];
+      const lcs = Array.isArray(state.lcRegister) ? state.lcRegister : [];
+
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="12" class="py-5 text-center text-slate-400">No partial settlements added yet. Click <strong>"+ Add Partial Settlement"</strong> to create a blank row for your next shipment.</td></tr>`;
+        return;
+      }
+
+      const lcOptions = lcs.map(lc => ({ val: lc.lcNumber || '', label: `${lc.bank || lc.tranche || 'LC'} — ${lc.lcNumber || 'No LC #'}` }));
+      tbody.innerHTML = list.map((p, i) => {
+        const amt = Number(p.amountUsd) || 0;
+        const fx = Number(p.fxRate) || 0;
+        const swift = Number(p.swiftUsd) || 0;
+        const nbePctVal = (p.nbePct === '' || p.nbePct === undefined || p.nbePct === null) ? 1.5 : (Number(p.nbePct) || 0);
+        const baseEtb = amt * fx;
+        const nbeEtb = baseEtb * (nbePctVal / 100);
+        const swiftEtb = swift * fx;
+        const totalEtb = baseEtb + nbeEtb + swiftEtb;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2">
+              <select onchange="updatePartialSettlementRow(${i},'lcNumber',this.value);renderPartialSettlementSummary();" class="rounded border border-slate-200 px-1.5 py-1 bg-white max-w-[180px]">
+                ${lcOptions.map(o => `<option value="${esc(o.val)}" ${String(p.lcNumber || '') === String(o.val) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+              </select>
+            </td>
+            <td class="py-1.5 px-2"><input value="${esc(p.ref || '')}" oninput="updatePartialSettlementRow(${i},'ref',this.value)" placeholder="Shipment # / BOL" class="w-28 rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2"><input type="date" value="${esc(p.date || '')}" onchange="updatePartialSettlementRow(${i},'date',this.value)" class="rounded border border-slate-200 px-1.5 py-1" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${esc(p.amountUsd)}" placeholder="USD" oninput="updatePartialSettlementRow(${i},'amountUsd',this.value)" class="w-28 rounded border border-emerald-300 bg-emerald-50/40 px-1.5 py-1 text-right tabular-nums font-semibold" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.001" value="${esc(p.fxRate)}" placeholder="FX" oninput="updatePartialSettlementRow(${i},'fxRate',this.value)" class="w-20 rounded border border-sky-300 bg-sky-50/40 px-1.5 py-1 text-right tabular-nums font-semibold" /></td>
+            <td class="py-1.5 px-2 text-right"><input type="number" step="0.01" value="${esc(p.swiftUsd)}" placeholder="Swift $" oninput="updatePartialSettlementRow(${i},'swiftUsd',this.value)" class="w-20 rounded border border-amber-200 px-1.5 py-1 text-right tabular-nums" /></td>
+            <td class="py-1.5 px-2 text-center"><input type="number" step="0.1" value="${esc(nbePctVal)}" placeholder="1.5" oninput="updatePartialSettlementRow(${i},'nbePct',this.value)" class="w-16 rounded border border-slate-200 px-1 py-1 text-center tabular-nums" /></td>
+            <td id="ps-base-${i}" class="py-1.5 px-2 text-right tabular-nums">${amt && fx ? fmt(baseEtb) : '—'}</td>
+            <td id="ps-nbe-${i}" class="py-1.5 px-2 text-right tabular-nums">${amt && fx ? fmt(nbeEtb) : '—'}</td>
+            <td id="ps-swift-${i}" class="py-1.5 px-2 text-right tabular-nums">${swift && fx ? fmt(swiftEtb) : '—'}</td>
+            <td id="ps-tot-${i}" class="py-1.5 px-2 text-right font-bold text-emerald-800 tabular-nums">${totalEtb > 0 ? fmt(totalEtb) : '—'}</td>
+            <td class="py-1.5 px-2 text-center no-print"><button type="button" onclick="deletePartialSettlementRow(${i})" class="text-rose-600 font-bold">✕</button></td>
+          </tr>
+        `;
       }).join('');
     }
 
@@ -2063,6 +2283,7 @@
       renderReminders();
       renderLcPoolCards();
       renderLcChargesBreakdown();
+      renderPartialSettlements();
       renderFreightFolder();
       renderTransformerModels();
       syncPrimaryLcInputs();
