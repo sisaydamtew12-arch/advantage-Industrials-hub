@@ -1028,7 +1028,7 @@
       setInp('lcNbePctInput', state.lcCharges.nbePct ?? 1.5);
 
       const list = Array.isArray(state.lcRegister) ? state.lcRegister : [];
-      let totalUsd = 0, openingBaseEtb = 0, settlementBaseEtb = 0, serviceChargeEtb = 0, vatOnServiceEtb = 0, swiftOpenEtb = 0, swiftSettleEtb = 0, nbeFeeEtb = 0;
+      let totalUsd = 0, openingBaseEtb = 0, settlementBaseEtb = 0, totalMarginEtb = 0, totalSettleBalNoFees = 0, serviceChargeEtb = 0, vatOnServiceEtb = 0, swiftOpenEtb = 0, swiftSettleEtb = 0, nbeFeeEtb = 0;
 
       if (pbBody) {
         pbBody.innerHTML = list.map(r => {
@@ -1063,6 +1063,8 @@
           totalUsd += amt;
           openingBaseEtb += oBase;
           settlementBaseEtb += sBase;
+          totalMarginEtb += marginEtb;
+          totalSettleBalNoFees += settleBalNoFees;
           serviceChargeEtb += oSvc;
           vatOnServiceEtb += oVat;
           swiftOpenEtb += oSwift;
@@ -1090,14 +1092,14 @@
       }
 
       const fxOnlyDiffEtb = settlementBaseEtb - openingBaseEtb;
-      const openingTotalEtb = openingBaseEtb + serviceChargeEtb + vatOnServiceEtb + swiftOpenEtb;
-      const settlementTotalEtb = settlementBaseEtb + nbeFeeEtb + swiftSettleEtb;
+      const openingTotalEtb = totalMarginEtb + serviceChargeEtb + vatOnServiceEtb + swiftOpenEtb;
+      const settlementTotalEtb = totalSettleBalNoFees + nbeFeeEtb + swiftSettleEtb;
 
       box.innerHTML = `
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div class="text-[10px] font-bold uppercase text-slate-500">Opening Base LC (ETB)</div>
           <div class="text-sm font-extrabold text-slate-900 tabular-nums mt-1">${fmt(openingBaseEtb)} ETB</div>
-          <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">$${fmt(totalUsd)}</div>
+          <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">$${fmt(totalUsd)} · Margin Paid: ${fmt(totalMarginEtb)}</div>
         </div>
         <div class="rounded-xl border border-sky-200 bg-sky-50 p-3">
           <div class="text-[10px] font-bold uppercase text-sky-800">Service + VAT (ETB)</div>
@@ -1110,17 +1112,17 @@
           <div class="text-[10px] text-indigo-700 tabular-nums mt-0.5">Open / Settle</div>
         </div>
         <div class="rounded-xl border border-amber-200 bg-amber-50 p-3">
-          <div class="text-[10px] font-bold uppercase text-amber-800">FX Difference (Pure FX)</div>
-          <div class="text-sm font-extrabold ${fxOnlyDiffEtb > 0 ? 'text-rose-700' : 'text-emerald-700'} tabular-nums mt-1">${fxOnlyDiffEtb >= 0 ? '+' : ''}${fmt(fxOnlyDiffEtb)} ETB</div>
-          <div class="text-[10px] text-amber-800 mt-0.5">Settle - Open (No VAT/Swift/Svc)</div>
+          <div class="text-[10px] font-bold uppercase text-amber-800">Total Rem. Bal (90%+FX)</div>
+          <div class="text-sm font-extrabold text-amber-900 tabular-nums mt-1">${fmt(totalSettleBalNoFees)} ETB</div>
+          <div class="text-[10px] ${fxOnlyDiffEtb > 0 ? 'text-rose-700' : 'text-emerald-700'} font-bold mt-0.5">Pure FX Diff: ${fxOnlyDiffEtb >= 0 ? '+' : ''}${fmt(fxOnlyDiffEtb)}</div>
         </div>
         <div class="rounded-xl bg-slate-900 text-white p-3 space-y-1">
           <div class="flex items-center justify-between text-[10px] text-sky-200 font-bold uppercase">
-            <span>Opening LC</span>
+            <span>Opening Paid</span>
             <span class="tabular-nums text-white">${fmt(openingTotalEtb)}</span>
           </div>
           <div class="flex items-center justify-between text-[10px] text-emerald-300 font-bold uppercase border-t border-white/15 pt-1">
-            <span>Settlement LC</span>
+            <span>Settlement Due</span>
             <span class="tabular-nums text-white">${fmt(settlementTotalEtb)}</span>
           </div>
         </div>
