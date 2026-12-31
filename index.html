@@ -649,10 +649,53 @@
     let secondsRemaining = INACTIVITY_LIMIT_MS / 1000;
 
     let syncChannel = null;
+    const TAB_INSTANCE_ID = 'tab_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    const LOCK_KEY = 'adv_ics_active_device_lock_v28';
+    const LOCK_TTL_MS = 6000;
+    let lockHeartbeatTimer = null;
+
+    function isLockHeldByAnotherTab() {
+      try {
+        const raw = localStorage.getItem(LOCK_KEY);
+        if (!raw) return false;
+        const info = JSON.parse(raw);
+        if (!info || !info.id || !info.ts) return false;
+        if (info.id === TAB_INSTANCE_ID) return false;
+        return (Date.now() - Number(info.ts)) < LOCK_TTL_MS;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function claimDeviceLock() {
+      try {
+        localStorage.setItem(LOCK_KEY, JSON.stringify({ id: TAB_INSTANCE_ID, ts: Date.now() }));
+      } catch (e) {}
+    }
+
+    function releaseDeviceLock() {
+      try {
+        const raw = localStorage.getItem(LOCK_KEY);
+        if (!raw) return;
+        const info = JSON.parse(raw);
+        if (info && info.id === TAB_INSTANCE_ID) {
+          localStorage.removeItem(LOCK_KEY);
+        }
+      } catch (e) {}
+    }
+
     try {
       if ('BroadcastChannel' in window) {
         syncChannel = new BroadcastChannel('import_control_sync_v28');
         syncChannel.onmessage = (ev) => {
+          if (ev.data?.type === 'CHECK_OPEN' && window.__isPrimaryTab) {
+            syncChannel.postMessage({ type: 'ALREADY_OPEN' });
+            return;
+          }
+          if (ev.data?.type === 'ALREADY_OPEN' && !window.__isPrimaryTab) {
+            showAlreadyOpenOverlay();
+            return;
+          }
           if (ev.data?.type === 'STATE_UPDATED' && ev.data.state) {
             state = ev.data.state;
             renderAll();
@@ -661,6 +704,60 @@
         };
       }
     } catch (e) {}
+
+    function showAlreadyOpenOverlay() {
+      if (document.getElementById('alreadyOpenOverlay')) return;
+      const overlay = document.createElement('div');
+      overlay.id = 'alreadyOpenOverlay';
+      overlay.className = 'fixed inset-0 z-[9999] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4 no-print';
+      overlay.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-center space-y-4">
+          <div class="mx-auto w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-2xl font-bold">!</div>
+          <h2 class="text-lg font-extrabold text-slate-900">Already Opened on This Device</h2>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            This app is already open on this desktop/mobile.<br/>
+            Please switch to the open tab or window instead of opening it twice.<br/>
+            <span class="text-slate-400">Other users on different devices can continue working normally.</span>
+          </p>
+          <div class="flex items-center justify-center gap-2 pt-2">
+            <button type="button" onclick="window.close(); this.closest('#alreadyOpenOverlay').querySelector('p').innerHTML='Please close this tab/app manually and return to the first open window.';" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Close This Window</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+    }
+
+    function checkSingleInstance() {
+      window.__isPrimaryTab = false;
+      if (isLockHeldByAnotherTab()) {
+        showAlreadyOpenOverlay();
+        return;
+      }
+      if (syncChannel) {
+        syncChannel.postMessage({ type: 'CHECK_OPEN' });
+      }
+      setTimeout(() => {
+        if (isLockHeldByAnotherTab()) {
+          showAlreadyOpenOverlay();
+          return;
+        }
+        if (!document.getElementById('alreadyOpenOverlay')) {
+          window.__isPrimaryTab = true;
+          claimDeviceLock();
+          if (lockHeartbeatTimer) clearInterval(lockHeartbeatTimer);
+          lockHeartbeatTimer = setInterval(() => {
+            if (window.__isPrimaryTab) claimDeviceLock();
+          }, 2000);
+        }
+      }, 250);
+    }
+
+    window.addEventListener('beforeunload', () => {
+      if (window.__isPrimaryTab) releaseDeviceLock();
+    });
+    window.addEventListener('pagehide', () => {
+      if (window.__isPrimaryTab) releaseDeviceLock();
+    });
 
     window.addEventListener('storage', (ev) => {
       if (ev.key === STORAGE_KEY && ev.newValue) {
@@ -2296,6 +2393,7 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      checkSingleInstance();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('sw.js').catch(() => {});
       }
